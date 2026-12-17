@@ -58,7 +58,7 @@ Regras: `domain/` não faz I/O (nem lê o relógio); comandos são o único luga
 3. Resposta da Sefin:
    - autorizada → guarda o XML da NFS-e, `chave_acesso`, `numero_nfse` → `authorized` + evento `issuance.authorized`;
    - rejeitada → `rejected` com códigos e mensagens + `issuance.rejected`;
-   - falha de rede/timeout → **consulta o status da DPS antes de reenviar** (nunca duplicar) → retry com espera exponencial; após o limite → `failed`.
+   - falha de rede/timeout → **consulta a DPS antes de reenviar** (`HEAD /dps/{id}`; se existir, `GET /dps/{id}` devolve a chave) (nunca duplicar) → retry com espera exponencial; após o limite → `failed`.
 4. Cancelamento: `POST /v1/issuances/{id}/cancel` → job envia o evento de cancelamento assinado 🟡 → `canceled`.
 5. Substituição: nova emissão que referencia a nota substituída 🟡 → a original vira `substituted`.
 
@@ -76,7 +76,7 @@ Transições permitidas ficam em `domain/issuance/state.clj`; qualquer outra lan
 
 ## Fluxo de captura (2º marco)
 
-Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`, pede ao ADN os documentos seguintes 🟡, grava cada XML (`xml_store`) e `fiscal_documents` (deduplicação por `chave_acesso`), avança o cursor e publica `document.captured`. Respeita o intervalo mínimo entre consultas (`next_allowed_at`) 🔴.
+Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`, pede ao ADN os documentos seguintes (`GET /DFe/{ultimoNSU}`, até 50 por vez), grava cada XML (`xml_store`) e `fiscal_documents` (deduplicação por `chave_acesso`), avança o cursor e publica `document.captured`. Lote cheio: continua. Nada novo (`ultNSU == maxNSU`): `next_allowed_at = now() + 1 h`. Primeira captura parte de `GET /DFe/PrimeiroNSU/{data}`. Ver [specs/captura-adn.md](specs/captura-adn.md).
 
 ## Segurança
 

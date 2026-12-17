@@ -2,19 +2,12 @@
 
 > Confiança: 🟢 verificado · 🟡 provável · 🔴 a validar.
 
-## Marco 0 — Validar as especificações oficiais (antes de qualquer código)
-- [ ] Baixar e versionar em `resources/xsd/` os leiautes e XSDs oficiais vigentes da DPS/NFS-e (incluindo IBS/CBS) e dos eventos.
-- [ ] Confirmar:
-  - 🟡 formato de envio à Sefin Nacional (DPS assinada, gzip + base64 em JSON) e autenticação mTLS;
-  - 🟡 composição do ID da DPS (45) e da chave de acesso (50);
-  - 🟡 cancelamento por evento e substituição por nova DPS referenciando a original;
-  - 🟡 algoritmo e canonicalização da assinatura XMLDSig exigidos;
-  - 🔴 versão do leiaute com IBS/CBS vigente em 2027;
-  - 🔴 limites de requisição e intervalo mínimo de consulta no ADN;
-  - 🔴 se o DANFSe (PDF) vem da API ou precisa ser gerado;
-  - 🔴 endereços e requisitos do ambiente de homologação;
-  - 🟡 suporte do R2 a `PUT` condicional (`If-None-Match`) e bucket lock; região/jurisdição do R2; 🔴 custo mensal no volume do piloto.
-- [ ] Atualizar `data-model.md` e `architecture.md` com o que mudar.
+## Marco 0 — Validar as especificações oficiais ✅ (2026-12-17)
+Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
+- 🟢 ID da DPS (45), chave de acesso (50, alfanumérica), CNPJ alfanumérico, posição da assinatura, eventos, consultas por DPS, captura por NSU (lotes de 50, espera de 1 h), DANFSe gerado por nós, comportamento do R2.
+- 🟡 Rota de emissão (`POST /nfse`, gzip + base64) e algoritmos da assinatura: confirmar na primeira emissão em homologação.
+- 🔴 Pendências que dependem de certificado A1 de teste: Swagger da Sefin e do ADN para contribuintes, requisitos de cadastro em produção restrita.
+- 🔴 Calendário de desligamento do leiaute 1.01; regras do `emitRepres` (emissão por procurador).
 
 ## Marco 1 — Emissão em homologação ([ADR-0008](adr/0008-primeiro-marco-emissao-homologacao.md))
 1. Fundação: `deps.edn`, Integrant, config, migrações, CI (testes + lint), processos `api` e `worker`.
@@ -31,10 +24,10 @@
 **Pronto quando:** uma nota é emitida, consultada e cancelada em homologação ponta a ponta, com eventos entregues e testes automatizados cobrindo domínio, idempotência e falhas de rede.
 
 ## Marco 2 — Captura no ADN
-- Cursor por NSU, job recorrente, deduplicação por chave de acesso, evento `document.captured`.
+- Cursor por NSU (lotes de 50, espera de 1 h quando não há novidade, início por `PrimeiroNSU`), job recorrente, deduplicação por chave de acesso, evento `document.captured`.
 - Consumo pelo monorepo Kubo (tese A).
 
 ## Marco 3 — Produção e abertura do projeto
-- Substituição de NFS-e, DANFSe, alertas de vencimento do certificado.
+- Substituição de NFS-e (evento `e105102`), DANFSe gerado por nós conforme NT008 (PDF + QR Code, sem API externa), alertas de vencimento do certificado.
 - Endurecimento de produção: backups testados, monitoramento, runbook de recuperação.
 - `SECURITY.md`, `CONTRIBUTING.md`, documentação para integradores externos.

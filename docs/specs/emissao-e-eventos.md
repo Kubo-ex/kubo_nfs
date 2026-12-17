@@ -1,0 +1,47 @@
+# Emissão e eventos
+
+## Versões do leiaute 🟢
+Página de documentação técnica (16/12/2026): produção tem **dois endpoints em paralelo**, leiaute **1.01** (NT004 + NT007) e **1.02** (NT009).
+
+- O pacote baixado só tem a 1.02, e `TVerNFSe` aceita apenas `"1.02"`.
+- 🔴 O calendário de desligamento da 1.01 "será publicado no portal".
+- **Decisão proposta:** emitir só em 1.02 desde o início. Se o município ou o regime exigir 1.01, tratar como exceção. Na captura, ler as duas versões.
+
+## API da Sefin Nacional
+| Operação | Rota | Confiança |
+|---|---|---|
+| Emitir | `POST /nfse`, corpo `{"dpsXmlGZipB64": "…"}`, resposta síncrona com `chaveAcesso` e `nfseXmlGZipB64` | 🟡 projetos open source; Swagger exige certificado |
+| Consultar NFS-e | `GET /nfse/{chaveAcesso}` | 🟢 manual Municípios v1.2 |
+| Chave a partir da DPS | `GET /dps/{id}` | 🟢 idem |
+| DPS já virou nota? | `HEAD /dps/{id}` | 🟢 idem |
+| Registrar evento | `POST /nfse/{chaveAcesso}/eventos`, síncrono, XML do pedido assinado dentro do JSON | 🟢 idem, item 1.4 |
+| Listar eventos | `GET /nfse/{chave}/eventos[/{tipo}[/{seq}]]` | 🟢 idem |
+
+Hosts 🟡: `https://sefin.producaorestrita.nfse.gov.br/SefinNacional` (homologação) e `https://sefin.nfse.gov.br/SefinNacional` (produção). Autenticação por mTLS com o A1.
+
+**Uso no retry:** depois de timeout, chamar `HEAD /dps/{id}` antes de reenviar. Se existir, buscar a chave em `GET /dps/{id}`. Isso confirma o passo "consultar antes de reenviar" da arquitetura.
+
+## Eventos (`tiposEventos_v1.02.xsd`) 🟢
+| Código | Evento | Quem usa |
+|---|---|---|
+| `e101101` | Cancelamento | nós (Marco 1) |
+| `e105102` | Cancelamento por substituição | nós (Marco 3) |
+| `e101103` | Pedido de análise fiscal para cancelamento | depois |
+| `e105104` / `e105105` | Cancelamento deferido / indeferido por análise fiscal | só leitura |
+| `e202201` / `e203202` / `e204203` | Confirmação do prestador / tomador / intermediário | depois |
+| `e205204` | Confirmação tácita | só leitura |
+| `e202205` / `e203206` / `e204207` | Rejeição do prestador / tomador / intermediário | depois |
+| `e205208` | Anulação da rejeição | só leitura |
+| `e305101` / `e305102` / `e305103` | Cancelamento, bloqueio e desbloqueio por ofício | só leitura (o município registra) |
+
+O autor do pedido (`CNPJAutor` ou `CPFAutor`) é quem figura na nota. O XSD diz que o procurador pode ser autor quando é pessoa física (CPF).
+
+## Emissão por representante (`emitRepres`) 🟡
+- NT009 item 2.18 e `TCEmitRepres` no XSD: grupo **dentro de `infNFSe`**, ou seja, preenchido pela Sefin na nota gerada, com `indRepresentacao` (1, 2 ou 3) e o CPF/CNPJ do representante.
+- Indica que a DPS pode ser assinada pelo certificado de um representante (procurador), não do prestador.
+- 🔴 Significado de cada `indRepresentacao` e como a procuração é cadastrada: não publicados.
+- **Por que importa:** se o Kubo puder emitir como procurador com um único certificado próprio, a custódia do A1 de cada cliente (ADR-0007) deixa de ser obrigatória. Acompanhar; não muda o Marco 1.
+
+## Campos novos da 1.02 que afetam o domínio 🟢
+- `finNFSe` (finalidade: 0 normal, 1 e 2 notas de ajuste) com `tpNFSeDebito` / `tpNFSeCredito` e grupo `gIBSCBSAjuste`.
+- `regApIBSCBSSN`: regime de apuração de IBS/CBS para optantes do Simples. Liga direto à tese B do Kubo (Simples puro × híbrido).

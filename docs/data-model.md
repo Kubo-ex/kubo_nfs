@@ -32,7 +32,7 @@ CREATE TABLE api_clients (
 CREATE TABLE taxpayers (
   id                    uuid PRIMARY KEY,
   api_client_id         uuid NOT NULL REFERENCES api_clients(id),
-  document              text NOT NULL,      -- CPF ou CNPJ, só dígitos
+  document              text NOT NULL CHECK (document ~ '^[0-9A-Z]{11}$|^[0-9A-Z]{14}$'), -- CPF ou CNPJ (alfanumérico, NT009), maiúsculas
   document_type         text NOT NULL CHECK (document_type IN ('cpf','cnpj')),
   municipal_registration text,
   municipality_code     char(7) NOT NULL,   -- IBGE
@@ -88,14 +88,14 @@ CREATE TABLE issuances (
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
   api_client_id         uuid NOT NULL REFERENCES api_clients(id),
   idempotency_key       text NOT NULL,
-  dps_id                char(45) NOT NULL UNIQUE,   -- 🟡 45 caracteres
-  series                text NOT NULL,
+  dps_id                char(45) NOT NULL UNIQUE,   -- 🟢 "DPS"+42, ver docs/specs/identificadores.md
+  series                char(5) NOT NULL,   -- 5 dígitos
   number                bigint NOT NULL,
   status                text NOT NULL,
   input                 jsonb NOT NULL,     -- requisição normalizada
   competence_date       date NOT NULL,
   service_amount        numeric(15,2) NOT NULL,
-  access_key            char(50) UNIQUE,    -- chave da NFS-e 🟡 50 dígitos
+  access_key            char(50) UNIQUE,    -- chave da NFS-e 🟢 50 posições alfanuméricas
   nfse_number           text,
   rejection             jsonb,              -- códigos e mensagens da Sefin
   attempts              int NOT NULL DEFAULT 0,
@@ -123,7 +123,7 @@ CREATE TABLE fiscal_documents (
   id                    uuid PRIMARY KEY,
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
   kind                  text NOT NULL CHECK (kind IN ('dps','nfse','event')),
-  role                  text NOT NULL CHECK (role IN ('provider','taker','other')),
+  role                  text NOT NULL CHECK (role IN ('provider','taker','intermediary','other')),
   source                text NOT NULL CHECK (source IN ('issued','captured','uploaded')),
   access_key            char(50),
   nsu                   bigint,
@@ -206,5 +206,5 @@ CREATE TABLE municipalities (
 | Isolamento entre clientes | todo comando/consulta recebe o `api_client_id` autenticado e filtra por ele |
 
 ## Pontos a confirmar nos leiautes oficiais
-- 🟡 Tamanho e composição do `dps_id` (45) e da chave de acesso (50).
+- 🟢 `dps_id` (45) e chave de acesso (50, com letras): confirmados no XSD 1.02 ([specs](specs/identificadores.md)).
 - 🔴 Valores de regime tributário, formato da série e campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).

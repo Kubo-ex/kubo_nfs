@@ -1,0 +1,207 @@
+# Modelo de dados — kubo_nfse
+
+> Primeira versão, a ser ajustada quando os leiautes oficiais forem confirmados (ver [roadmap](roadmap.md)). Decisões em [ADR-0003](adr/0003-modelo-de-dados.md), [ADR-0004](adr/0004-xml-no-sistema-de-arquivos.md), [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md) e [ADR-0007](adr/0007-custodia-do-certificado-a1.md).
+
+## Diagrama
+
+```
+api_clients ─┬─< taxpayers ─┬─< certificates ─< certificate_usage
+             │              ├─< dps_counters
+             │              ├─< issuances ─< issuance_events
+             │              ├─< capture_cursors
+             │              └─< fiscal_documents
+             └─< outbox_events
+jobs · municipalities
+```
+
+## Esquema (rascunho SQL)
+
+```sql
+-- Clientes de API (o Kubo é o primeiro)
+CREATE TABLE api_clients (
+  id                    uuid PRIMARY KEY,
+  name                  text NOT NULL,
+  api_key_hash          bytea NOT NULL UNIQUE,
+  webhook_url           text,
+  webhook_secret_enc    bytea,              -- cifrado (envelope)
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  disabled_at           timestamptz
+);
+
+-- Contribuintes
+CREATE TABLE taxpayers (
+  id                    uuid PRIMARY KEY,
+  api_client_id         uuid NOT NULL REFERENCES api_clients(id),
+  document              text NOT NULL,      -- CPF ou CNPJ, só dígitos
+  document_type         text NOT NULL CHECK (document_type IN ('cpf','cnpj')),
+  municipal_registration text,
+  municipality_code     char(7) NOT NULL,   -- IBGE
+  legal_name            text NOT NULL,
+  tax_regime            text NOT NULL,      -- valores do leiaute 🔴
+  environment           text NOT NULL CHECK (environment IN ('homologation','production')),
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (api_client_id, document, environment)
+);
+
+-- Certificados A1 (ADR-0007)
+CREATE TABLE certificates (
+  id                    uuid PRIMARY KEY,
+  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  key_id                text NOT NULL,      -- versão da KEK
+  dek_enc               bytea NOT NULL,
+  pfx_nonce             bytea NOT NULL,
+  pfx_ciphertext        bytea NOT NULL,     -- inclui a tag GCM
+  password_nonce        bytea NOT NULL,
+  password_ciphertext   bytea NOT NULL,
+  subject               text NOT NULL,
+  serial_number         text NOT NULL,
+  not_before            timestamptz NOT NULL,
+  not_after             timestamptz NOT NULL,
+  can_query             boolean NOT NULL DEFAULT false,
+  can_sign              boolean NOT NULL DEFAULT false,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  revoked_at            timestamptz
+);
+CREATE UNIQUE INDEX one_active_certificate ON certificates (taxpayer_id) WHERE revoked_at IS NULL;
+
+-- Auditoria de uso do certificado (só inserção)
+CREATE TABLE certificate_usage (
+  id                    bigserial PRIMARY KEY,
+  certificate_id        uuid NOT NULL REFERENCES certificates(id),
+  purpose               text NOT NULL CHECK (purpose IN ('sign_dps','sign_event','mtls_sefin','mtls_adn')),
+  reference             text,               -- ex.: issuance id
+  result                text NOT NULL,      -- ok | error
+  at                    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Numeração da DPS
+CREATE TABLE dps_counters (
+  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  series                text NOT NULL,      -- formato do leiaute 🟡
+  last_number           bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (taxpayer_id, series)
+);
+
+-- Emissões
+CREATE TABLE issuances (
+  id                    uuid PRIMARY KEY,
+  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  api_client_id         uuid NOT NULL REFERENCES api_clients(id),
+  idempotency_key       text NOT NULL,
+  dps_id                char(45) NOT NULL UNIQUE,   -- 🟡 45 caracteres
+  series                text NOT NULL,
+  number                bigint NOT NULL,
+  status                text NOT NULL,
+  input                 jsonb NOT NULL,     -- requisição normalizada
+  competence_date       date NOT NULL,
+  service_amount        numeric(15,2) NOT NULL,
+  access_key            char(50) UNIQUE,    -- chave da NFS-e 🟡 50 dígitos
+  nfse_number           text,
+  rejection             jsonb,              -- códigos e mensagens da Sefin
+  attempts              int NOT NULL DEFAULT 0,
+  authorized_at         timestamptz,
+  substitutes_id        uuid REFERENCES issuances(id),
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (api_client_id, idempotency_key),
+  UNIQUE (taxpayer_id, series, number)
+);
+CREATE INDEX issuances_status ON issuances (status) WHERE status IN ('received','signed','sent','retrying','cancel_requested');
+
+-- Histórico da emissão (só inserção)
+CREATE TABLE issuance_events (
+  id                    bigserial PRIMARY KEY,
+  issuance_id           uuid NOT NULL REFERENCES issuances(id),
+  from_status           text,
+  to_status             text NOT NULL,
+  detail                jsonb,
+  at                    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Documentos fiscais (XML no disco, ADR-0004)
+CREATE TABLE fiscal_documents (
+  id                    uuid PRIMARY KEY,
+  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  kind                  text NOT NULL CHECK (kind IN ('dps','nfse','event')),
+  role                  text NOT NULL CHECK (role IN ('provider','taker','other')),
+  source                text NOT NULL CHECK (source IN ('issued','captured','uploaded')),
+  access_key            char(50),
+  nsu                   bigint,
+  issuance_id           uuid REFERENCES issuances(id),
+  sha256                char(64) NOT NULL,
+  size_bytes            int NOT NULL,
+  issued_at             timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (taxpayer_id, access_key, kind)
+);
+CREATE INDEX fiscal_documents_sha ON fiscal_documents (sha256);
+
+-- Cursor de captura no ADN
+CREATE TABLE capture_cursors (
+  taxpayer_id           uuid PRIMARY KEY REFERENCES taxpayers(id),
+  last_nsu              bigint NOT NULL DEFAULT 0,
+  next_allowed_at       timestamptz NOT NULL DEFAULT now(),
+  status                text NOT NULL DEFAULT 'active',
+  last_error            text,
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+
+-- Fila de jobs (ADR-0005)
+CREATE TABLE jobs (
+  id                    bigserial PRIMARY KEY,
+  queue                 text NOT NULL,
+  kind                  text NOT NULL,
+  payload               jsonb NOT NULL,
+  state                 text NOT NULL DEFAULT 'available'
+                          CHECK (state IN ('available','running','done','dead')),
+  unique_key            text,
+  attempts              int NOT NULL DEFAULT 0,
+  max_attempts          int NOT NULL DEFAULT 20,
+  run_at                timestamptz NOT NULL DEFAULT now(),
+  locked_at             timestamptz,
+  locked_by             text,
+  last_error            text,
+  created_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX jobs_ready ON jobs (queue, run_at) WHERE state = 'available';
+CREATE UNIQUE INDEX jobs_unique ON jobs (unique_key) WHERE unique_key IS NOT NULL AND state IN ('available','running');
+
+-- Outbox de eventos para webhooks e feed (ADR-0005, ADR-0006)
+CREATE TABLE outbox_events (
+  id                    bigserial PRIMARY KEY,   -- também é o cursor do feed
+  event_id              uuid NOT NULL UNIQUE,
+  api_client_id         uuid NOT NULL REFERENCES api_clients(id),
+  type                  text NOT NULL,
+  payload               jsonb NOT NULL,
+  attempts              int NOT NULL DEFAULT 0,
+  next_attempt_at       timestamptz NOT NULL DEFAULT now(),
+  delivered_at          timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX outbox_pending ON outbox_events (next_attempt_at) WHERE delivered_at IS NULL;
+
+-- Referência: municípios
+CREATE TABLE municipalities (
+  code                  char(7) PRIMARY KEY,     -- IBGE
+  name                  text NOT NULL,
+  state                 char(2) NOT NULL,
+  national_standard     boolean NOT NULL DEFAULT false,  -- fonte 🔴
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+```
+
+## Invariantes
+
+| Regra | Como é garantida |
+|---|---|
+| Mesma `Idempotency-Key` não gera duas emissões | `UNIQUE (api_client_id, idempotency_key)` |
+| Número da DPS nunca se repete | `UNIQUE (taxpayer_id, series, number)` + `dps_counters` com `SELECT … FOR UPDATE` |
+| Um certificado ativo por contribuinte | índice único parcial `one_active_certificate` |
+| Histórico e auditoria imutáveis | papel da aplicação sem `UPDATE`/`DELETE` em `issuance_events`, `certificate_usage` |
+| Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
+| XML nunca alterado | arquivo endereçado por SHA-256, sem sobrescrita (ADR-0004) |
+| Isolamento entre clientes | todo comando/consulta recebe o `api_client_id` autenticado e filtra por ele |
+
+## Pontos a confirmar nos leiautes oficiais
+- 🟡 Tamanho e composição do `dps_id` (45) e da chave de acesso (50).
+- 🔴 Valores de regime tributário, formato da série e campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).

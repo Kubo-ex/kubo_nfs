@@ -1,0 +1,30 @@
+# ADR-0006: Contrato de integração — REST `/v1`, webhooks HMAC e feed de eventos
+
+- **Status:** Accepted
+- **Data:** 2026-12-17
+
+## Contexto
+O Kubo e outros integradores precisam pedir emissões e capturas e ser avisados de resultados. O contrato precisa ser estável, versionado e simples de usar por qualquer linguagem.
+
+## Decisão
+**API REST JSON, versionada no caminho (`/v1`)**, autenticada por chave de API no cabeçalho `Authorization: Bearer`.
+
+Recursos iniciais:
+- `POST /v1/taxpayers`, `GET /v1/taxpayers/{id}`
+- `POST /v1/taxpayers/{id}/certificates` (upload do A1; resposta nunca devolve o certificado), `DELETE …/certificates/{cid}` (revogação)
+- `POST /v1/issuances` (exige cabeçalho `Idempotency-Key`), `GET /v1/issuances/{id}`, `POST /v1/issuances/{id}/cancel`, `POST /v1/issuances/{id}/substitute`
+- `GET /v1/issuances/{id}/xml`, `GET /v1/documents/{id}/xml`
+- `POST /v1/taxpayers/{id}/capture` (dispara captura), `GET /v1/documents?taxpayer_id=…&since=…`
+- `GET /v1/events?after=<cursor>` (feed)
+
+**Eventos** (`issuance.authorized`, `issuance.rejected`, `issuance.failed`, `issuance.canceled`, `issuance.substituted`, `document.captured`, `certificate.expiring`):
+- Entregues por **webhook**: `POST` na URL do cliente, corpo JSON, cabeçalhos `Kubo-Event-Id`, `Kubo-Timestamp` e `Kubo-Signature` (HMAC-SHA256 de `timestamp.corpo` com o segredo do cliente).
+- Retry com espera exponencial por até 24 h; o cliente deve tratar eventos de forma idempotente pelo `Kubo-Event-Id`.
+- **Feed `/v1/events`** com cursor para recuperar qualquer evento perdido.
+
+**Versionamento:** campos novos podem ser adicionados em `/v1`; remover ou mudar significado exige `/v2`. Especificação em OpenAPI dentro do repositório.
+
+## Consequências
+- ➕ Qualquer integrador consegue usar com HTTP e um verificador de HMAC.
+- ➕ Webhook perdido não perde informação (feed).
+- ➖ Clientes precisam expor uma URL HTTPS para webhooks ou usar só o feed.

@@ -1,6 +1,6 @@
 # Modelo de dados — kubo_nfse
 
-> Primeira versão, a ser ajustada quando os leiautes oficiais forem confirmados (ver [roadmap](roadmap.md)). Decisões em [ADR-0003](adr/0003-modelo-de-dados.md), [ADR-0004](adr/0004-xml-no-sistema-de-arquivos.md), [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md) e [ADR-0007](adr/0007-custodia-do-certificado-a1.md).
+> Primeira versão, a ser ajustada quando os leiautes oficiais forem confirmados (ver [roadmap](roadmap.md)). Decisões em [ADR-0003](adr/0003-modelo-de-dados.md), [ADR-0009](adr/0009-xml-cifrado-no-cloudflare-r2.md), [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md) e [ADR-0007](adr/0007-custodia-do-certificado-a1.md).
 
 ## Diagrama
 
@@ -118,7 +118,7 @@ CREATE TABLE issuance_events (
   at                    timestamptz NOT NULL DEFAULT now()
 );
 
--- Documentos fiscais (XML no disco, ADR-0004)
+-- Documentos fiscais (XML cifrado no Cloudflare R2, ADR-0009)
 CREATE TABLE fiscal_documents (
   id                    uuid PRIMARY KEY,
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
@@ -128,8 +128,11 @@ CREATE TABLE fiscal_documents (
   access_key            char(50),
   nsu                   bigint,
   issuance_id           uuid REFERENCES issuances(id),
-  sha256                char(64) NOT NULL,
+  sha256                char(64) NOT NULL,   -- hash do XML original; define a chave do objeto no R2
   size_bytes            int NOT NULL,
+  storage_key_id        text NOT NULL,       -- versão da XML_KEK
+  dek_enc               bytea NOT NULL,      -- DEK do objeto, cifrada pela XML_KEK
+  nonce                 bytea NOT NULL,
   issued_at             timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now(),
   UNIQUE (taxpayer_id, access_key, kind)
@@ -199,7 +202,7 @@ CREATE TABLE municipalities (
 | Um certificado ativo por contribuinte | índice único parcial `one_active_certificate` |
 | Histórico e auditoria imutáveis | papel da aplicação sem `UPDATE`/`DELETE` em `issuance_events`, `certificate_usage` |
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
-| XML nunca alterado | arquivo endereçado por SHA-256, sem sobrescrita (ADR-0004) |
+| XML nunca alterado | objeto no R2 endereçado por SHA-256, `PUT` condicional sem sobrescrita, AAD com o hash (ADR-0009) |
 | Isolamento entre clientes | todo comando/consulta recebe o `api_client_id` autenticado e filtra por ele |
 
 ## Pontos a confirmar nos leiautes oficiais

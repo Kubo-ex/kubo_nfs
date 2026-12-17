@@ -14,7 +14,7 @@
  └──────────────┘ ◄────────────── └──────────────────────────┘
         │                                   │
         └──────── PostgreSQL ───────────────┤
-                                            └── <XML_ROOT>/aa/bb/<sha256>.xml.gz
+                                            └── HTTPS (SigV4) ──► Cloudflare R2: xml/aa/bb/<sha256>.xml.gz.enc (cifrado)
 ```
 
 ## Estrutura do repositório
@@ -39,6 +39,7 @@ kubo_nfse/
 │   ├── capture/{commands,queries}/
 │   ├── adapters/
 │   │   ├── sefin.clj · adn.clj · mtls.clj · xml_store.clj
+│   │   ├── object_store/{s3,sigv4}.clj   # cliente S3 próprio para o R2
 │   │   └── xml/{sign,xsd,codec}.clj
 │   ├── jobs/{queue,worker,schedule}.clj
 │   ├── outbox/{publish,deliver}.clj
@@ -53,7 +54,7 @@ Regras: `domain/` não faz I/O (nem lê o relógio); comandos são o único luga
 
 1. `POST /v1/issuances` com `Idempotency-Key` → `issuance/commands/receive.clj`:
    valida a entrada (malli), reserva o número da DPS (`dps_counters` com lock), grava `issuances` (status `received`), `issuance_events`, `outbox_events` e enfileira `sign_and_send` — **numa transação**. Responde `202` com o id.
-2. Worker `sign_and_send`: decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/dps/build`), valida no XSD, assina (`adapters/xml/sign`), grava o XML (`xml_store`), envia à Sefin (gzip+base64 em JSON, mTLS 🟡) → status `sent`.
+2. Worker `sign_and_send`: decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/dps/build`), valida no XSD, assina (`adapters/xml/sign`), cifra e grava o XML no R2 (`xml_store`), envia à Sefin (gzip+base64 em JSON, mTLS 🟡) → status `sent`.
 3. Resposta da Sefin:
    - autorizada → guarda o XML da NFS-e, `chave_acesso`, `numero_nfse` → `authorized` + evento `issuance.authorized`;
    - rejeitada → `rejected` com códigos e mensagens + `issuance.rejected`;
@@ -83,10 +84,11 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 - Processo `api` sem a KEK; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
 - Logs sem certificado, senha, chave de API ou XML completo de contribuinte.
+- XMLs cifrados no cliente (AES-256-GCM, DEK por objeto) antes de ir para o R2; `XML_KEK` em `api` e `worker`, separada da chave dos certificados (ADR-0009).
 - Repositório público: `.gitignore` bloqueia `.pfx`, `.p12`, `.pem`, `.key`, `.env`; fixtures só anonimizadas.
 
 ## Operação
 
-- Um servidor (VPS) com Postgres, `api`, `worker` e `<XML_ROOT>`; dois serviços systemd.
-- Backup diário cifrado do banco + `<XML_ROOT>` fora do servidor; teste de restauração mensal.
+- Um servidor (VPS) com Postgres, `api` e `worker` (dois serviços systemd); XMLs cifrados no Cloudflare R2 (ADR-0009).
+- Backup diário cifrado do banco fora do servidor; backup offline das chaves mestras (certificados e `XML_KEK`); teste de restauração mensal, incluindo ler XMLs do R2 a partir do backup.
 - Health checks: `/health` (api) e heartbeat do worker no banco.

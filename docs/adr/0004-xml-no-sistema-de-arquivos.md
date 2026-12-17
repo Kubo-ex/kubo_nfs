@@ -1,6 +1,6 @@
 # ADR-0004: XMLs no sistema de arquivos, endereçados por conteúdo
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0009](0009-xml-cifrado-no-cloudflare-r2.md)
 - **Data:** 2026-12-17
 
 ## Contexto

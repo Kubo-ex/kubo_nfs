@@ -13,6 +13,7 @@ Confiança das afirmações: 🟢 verificado · 🟡 provável · 🔴 suposiç�
 | [0006](0006-contrato-de-integracao.md) | Contrato de integração: REST `/v1`, webhooks HMAC e feed de eventos | Accepted | 2026-12-17 |
 | [0007](0007-custodia-do-certificado-a1.md) | Custódia do certificado A1 | Accepted | 2026-12-17 |
 | [0008](0008-primeiro-marco-emissao-homologacao.md) | 1º marco: emissão em homologação | Accepted | 2026-12-17 |
-| [0009](0009-xml-cifrado-no-cloudflare-r2.md) | XMLs cifrados no Cloudflare R2 | Accepted | 2026-12-17 |
+| [0009](0009-xml-cifrado-no-cloudflare-r2.md) | XMLs cifrados no Cloudflare R2 | Accepted, alterado por 0010 | 2026-12-17 |
+| [0010](0010-bloqueio-do-bucket-e-orfaos.md) | Bloqueio do bucket no R2 e objetos órfãos aceitos | Accepted | 2026-12-17 |
 
 Documentos relacionados: [arquitetura](../architecture.md) · [modelo de dados](../data-model.md) · [roadmap](../roadmap.md).

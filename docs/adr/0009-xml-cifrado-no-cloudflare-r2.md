@@ -1,6 +1,6 @@
 # ADR-0009: XMLs cifrados no Cloudflare R2
 
-- **Status:** Accepted
+- **Status:** Accepted, alterado por [ADR-0010](0010-bloqueio-do-bucket-e-orfaos.md)
 - **Data:** 2026-12-17
 - **Substitui:** [ADR-0004](0004-xml-no-sistema-de-arquivos.md)
 
@@ -33,7 +33,7 @@ R2 com **cifragem no cliente** e **cliente S3 próprio**.
 **Organização no bucket**
 - Um bucket por ambiente (`kubo-nfse-homologation`, `kubo-nfse-production`).
 - Chave do objeto: `xml/<aa>/<bb>/<sha256>.xml.gz.enc`, onde `sha256` é o hash do XML original. O mesmo XML recebido duas vezes vira um único objeto.
-- Objetos são **imutáveis**: upload com `If-None-Match: *` (não sobrescreve) 🟡; avaliar regra de bloqueio do bucket (bucket lock) para impedir exclusão de documentos 🟡.
+- Objetos são **imutáveis**: upload com `If-None-Match: *` (não sobrescreve, 412 se já existe) 🟢; bucket lock de 5 anos no prefixo `xml/` (ADR-0010).
 
 **Ordem de gravação**
 1. Cifra e faz o `PUT` no R2 (com checksum do conteúdo enviado).
@@ -41,11 +41,11 @@ R2 com **cifragem no cliente** e **cliente S3 próprio**.
 Uma falha entre 1 e 2 deixa no máximo um objeto órfão, nunca uma linha sem objeto.
 
 **Jobs de manutenção**
-- Limpeza de órfãos: lista objetos com mais de 24 h sem referência no banco e os remove.
+- ~~Limpeza de órfãos~~ → medição de órfãos, sem exclusão (ADR-0010).
 - Verificação por amostragem: baixa, decifra e confere o `sha256`; divergência gera alerta.
 
 **Cliente S3 próprio** (`adapters/object_store/`)
-- Operações: `PUT` (condicional), `GET`, `HEAD`, `LIST` (paginado), `DELETE` (só para órfãos).
+- Operações: `PUT` (condicional), `GET`, `HEAD`, `LIST` (paginado). ~~`DELETE`~~ removido pelo ADR-0010.
 - Assinatura AWS SigV4 com `javax.crypto.Mac` (HMAC-SHA256), sobre `java.net.http.HttpClient`.
 - Testes com os vetores de teste públicos da SigV4 e com um servidor S3 falso em memória na integração.
 - Nenhuma dependência nova no `deps.edn`.
@@ -58,10 +58,10 @@ Uma falha entre 1 e 2 deixa no máximo um objeto órfão, nunca uma linha sem ob
 - ➕ A Cloudflare armazena só dados cifrados, o que reduz o risco da transferência internacional (LGPD). Ainda assim, registrar a base legal e as cláusulas do provedor na política de privacidade do Kubo.
 - ➖ Dependência de um serviço externo e pago por armazenamento e operações (custo baixo no volume previsto 🔴 a estimar).
 - ➖ A `XML_KEK` vira peça crítica: perdê-la torna ilegíveis todos os XMLs guardados. Backup offline e teste de restauração obrigatórios.
-- ➖ 🟡 O R2 não tem versionamento de objetos; proteção contra exclusão depende de bucket lock e das permissões do token. Avaliar uma segunda cópia em outro provedor quando houver clientes em produção.
+- ➖ 🟡 O R2 não tem versionamento de objetos; proteção contra exclusão por bucket lock (ADR-0010). Avaliar uma segunda cópia em outro provedor quando houver clientes em produção.
 - O adaptador isolado permite trocar para outro provedor S3-compatível (inclusive MinIO self-hosted) sem mudar o domínio.
 
 ## A validar
-- 🟡 Suporte do R2 a `If-None-Match: *` em `PUT` e a bucket lock.
-- 🟡 Ausência de região na América do Sul e opções de jurisdição do R2.
+- 🟢 Suporte do R2 a `If-None-Match: *` em `PUT` e a bucket lock ([specs/r2.md](../specs/r2.md)).
+- 🟢 Ausência de região na América do Sul; jurisdições `eu` e `fedramp` (usar dica `enam`).
 - 🔴 Custo mensal estimado no volume do piloto.

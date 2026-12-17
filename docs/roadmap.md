@@ -14,7 +14,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 2. Fila de jobs e outbox no Postgres.
 3. Clientes de API (chave por hash) e contribuintes.
 4. Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro.
-5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, jobs de órfãos e verificação (ADR-0009).
+5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
 6. Domínio: montagem e validação da DPS, ID da DPS, máquina de estados.
 7. Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin.
 8. `POST /v1/issuances` → emitir, consultar, cancelar em homologação.

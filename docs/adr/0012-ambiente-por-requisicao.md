@@ -24,5 +24,5 @@ Opção 3. O cabeçalho **`Kubo-Environment: homologation | production`** define
 ## Consequências
 - ➕ Uma instância, um cadastro e um certificado para os dois ambientes.
 - ➕ A mesma integração vai para produção trocando um cabeçalho.
-- ➖ Some a barreira que impedia uma instância de desenvolvimento de emitir em produção: agora um cabeçalho errado, com um certificado real, gera um documento fiscal válido. Avaliar uma permissão de produção por cliente de API antes do Marco 3.
+- ➖ Some a barreira que impedia uma instância de desenvolvimento de emitir em produção: agora um cabeçalho errado, com um certificado real, gera um documento fiscal válido. Uma liberação de produção por cliente de API foi oferecida e **recusada pelo CEO** em 2026-12-29: só o cabeçalho decide. Quem integra é responsável por enviá-lo certo.
 - ➖ Todo código que fala com a Sefin ou o ADN recebe o ambiente de forma explícita.

@@ -16,7 +16,7 @@
     (.addShutdownHook (Runtime/getRuntime)
                       (Thread. #(do (log/info "Encerrando" (name process))
                                     (system/stop! system))))
-    (log/info "Processo" (name process) "iniciado em" (:environment config))))
+    (log/info "Processo" (name process) "iniciado")))
 
 (defn- run-command! [arguments]
   (cli/run! {:ds (datasource/create (:db (config/load-config)))} arguments))

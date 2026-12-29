@@ -15,8 +15,8 @@
    [:fn {:error/message "informe ao menos um campo"} seq]])
 
 (defn execute
-  "Altera os dados informados e mantém os demais. Documento e ambiente identificam o
-  contribuinte e não mudam. `municipal-registration` nil remove a inscrição."
+  "Altera os dados informados e mantém os demais. O documento identifica o contribuinte
+  e não muda. `municipal-registration` nil remove a inscrição."
   [{:keys [ds]} {:keys [api-client-id taxpayer-id changes]}]
   (if-let [error (validation/error Changes changes)]
     {:error error}

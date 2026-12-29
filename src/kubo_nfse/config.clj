@@ -13,7 +13,6 @@
 
 (def Config
   [:map {:closed true}
-   [:environment [:enum "homologation" "production"]]
    [:db [:map {:closed true}
          [:jdbc-url [:re {:error/message "deve começar com jdbc:postgresql:"} #"^jdbc:postgresql:"]]
          [:user NonBlank]

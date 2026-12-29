@@ -15,7 +15,6 @@
   "Dependências dos comandos, da api e do worker juntas."
   [ds]
   {:ds                 ds
-   :environment        "homologation"
    :upload-public-key  (custody-keys/public-key (:upload-public-key @generated))
    :upload-private-key (custody-keys/private-key (:upload-private-key @generated))
    :keyring            (custody-keys/keyring (:keks @generated))})

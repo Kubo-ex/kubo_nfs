@@ -8,7 +8,7 @@
   (if-let [[taxpayer] (seq (query/run! ds {:select [:id :document :document-type :legal-name
                                                     :municipality-code :municipal-registration
                                                     :simples-nacional :special-tax-regime
-                                                    :environment :created-at]
+                                                    :created-at]
                                            :from   [:taxpayers]
                                            :where  [:and
                                                     [:= :id taxpayer-id]

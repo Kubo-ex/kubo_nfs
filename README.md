@@ -23,12 +23,15 @@ make worker                # em outro terminal
 
 `make` lista todos os comandos. Antes de abrir um PR, rode `make -j4 check`.
 
+### Homologação ou produção
+A mesma instância atende os dois ambientes. Quem escolhe é cada requisição de emissão ou captura, pelo cabeçalho `Kubo-Environment: homologation` ou `Kubo-Environment: production`, obrigatório nessas rotas ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)).
+
 ### Configuração
 O Makefile carrega os env files sozinho. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`.
 
 | Arquivo | Conteúdo | Quem recebe |
 |---|---|---|
-| `.env` | banco, ambiente, porta | API, worker e comandos |
+| `.env` | banco, porta | API, worker e comandos |
 | `.env.api` | chave pública de envio de certificados | só a API |
 | `.env.worker` | chave mestra dos certificados e chave privada de envio | só o worker |
 

@@ -34,7 +34,6 @@
     :api    {::db   (:db config)
              ::http (assoc (:http config)
                            :db          (ig/ref ::db)
-                           :environment (:environment config)
                            :upload-public-key (get-in config [:certificates :upload-public-key]))}
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
@@ -72,9 +71,8 @@
          [(taxpayers-routes/routes deps)
           (certificates-routes/routes deps)])])
 
-(defmethod ig/init-key ::http [_ {:keys [db environment host port upload-public-key]}]
+(defmethod ig/init-key ::http [_ {:keys [db host port upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db
-                                           :environment       environment
                                            :upload-public-key (custody-keys/public-key upload-public-key)}))
                    {:host host :port port :join? false :send-server-version? false}))
 

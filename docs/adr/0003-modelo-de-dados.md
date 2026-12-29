@@ -1,6 +1,6 @@
 # ADR-0003: Modelo de dados genérico — clientes de API → contribuintes
 
-- **Status:** Accepted
+- **Status:** Accepted, alterado por [ADR-0012](0012-ambiente-por-requisicao.md): o contribuinte não é mais separado por ambiente
 - **Data:** 2026-12-17
 
 ## Contexto

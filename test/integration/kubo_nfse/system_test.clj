@@ -19,8 +19,7 @@
 (use-fixtures :each database/with-empty-database)
 
 (defn- config [certificates]
-  {:environment "homologation"
-   :certificates certificates
+  {:certificates certificates
    :db          database/*config*
    :http        {:host "127.0.0.1" :port 0}
    :worker      {:id                    "teste"

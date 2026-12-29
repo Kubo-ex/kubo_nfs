@@ -64,7 +64,7 @@ Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platfo
 
 ## Fluxo de emissão
 
-1. `POST /v1/issuances` com `Idempotency-Key` → `issuance/commands/request_issuance.clj`:
+1. `POST /v1/issuances` com `Idempotency-Key` e `Kubo-Environment` → `issuance/commands/request_issuance.clj`:
    valida a entrada (malli), reserva o número da DPS (`dps_counters` com lock), grava `issuances` (status `received`), `issuance_events`, `outbox_events` e enfileira `send_dps` — **numa transação**. Responde `202` com o id.
 2. Worker, `issuance/commands/send_dps.clj`, em passos separados e sem transação aberta durante chamadas externas:
    1. decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/build_dps`), valida no XSD, assina (`platform/xml`), cifra e grava o XML no R2 → transação: `signed`;
@@ -97,7 +97,7 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 ## Segurança
 
 - Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Só quem administra o servidor cria, troca ou bloqueia chaves (`cli.clj`).
-- Uma instância de homologação recusa contribuintes de produção.
+- O ambiente vem do cabeçalho `Kubo-Environment` em cada emissão ou captura, sem padrão, e é gravado nela (ADR-0012).
 - Env files separados por processo (`.env`, `.env.api`, `.env.worker`), carregados por `bin/with-env`, que os lê como dados e nunca os executa.
 - Processo `api` sem a KEK, e se recusa a iniciar com ela; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).

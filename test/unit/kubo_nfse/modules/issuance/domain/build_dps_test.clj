@@ -52,6 +52,14 @@
               "</infDPS></DPS>")
          (text-of taxpayer minimal-request))))
 
+(deftest environment
+  (doseq [[environment code] {"production" "1" "homologation" "2"}]
+    (is (str/includes? (String. ^bytes (serialize (document/build nfse-namespace
+                                                                  (build-dps taxpayer
+                                                                             (assoc emission :environment environment)
+                                                                             minimal-request))) "UTF-8")
+                       (str "<tpAmb>" code "</tpAmb>")))))
+
 (deftest full-dps
   (check taxpayer full-request)
   (let [xml (text-of (assoc taxpayer :municipal-registration "123") full-request)]
@@ -66,10 +74,9 @@
 
 (deftest every-variation-is-valid
   (testing "contribuintes"
-    (doseq [environment ["homologation" "production"]
-            regime      ["none" "cooperative" "estimate" "municipal_microenterprise" "notary"
-                         "self_employed" "professional_partnership" "other"]]
-      (check (assoc taxpayer :environment environment :special-tax-regime regime) minimal-request))
+    (doseq [regime ["none" "cooperative" "estimate" "municipal_microenterprise" "notary"
+                    "self_employed" "professional_partnership" "other"]]
+      (check (assoc taxpayer :special-tax-regime regime) minimal-request))
     (check (assoc taxpayer :document "52998224725" :document-type "cpf") minimal-request))
   (testing "Simples Nacional"
     (check (assoc taxpayer :simples-nacional "mei") minimal-request)

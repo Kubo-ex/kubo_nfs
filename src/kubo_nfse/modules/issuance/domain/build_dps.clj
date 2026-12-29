@@ -119,12 +119,12 @@
 (def ^:private timestamp (DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx"))
 
 (defn build-dps
-  "`emission`: {:series :number :issued-at (OffsetDateTime) :application}. O pedido já deve ter
+  "`emission`: {:environment :series :number :issued-at (OffsetDateTime) :application}. O pedido já deve ter
   passado por `request/Schema` e `fiscal-problems`."
-  [taxpayer {:keys [series number issued-at application] :as emission} request]
+  [taxpayer {:keys [environment series number issued-at application] :as emission} request]
   [:DPS {:versao "1.02"}
    [:infDPS {:Id (dps-id/build taxpayer emission)}
-    [:tpAmb ({"production" "1" "homologation" "2"} (:environment taxpayer))]
+    [:tpAmb ({"production" "1" "homologation" "2"} environment)]
     [:dhEmi (.format ^OffsetDateTime issued-at timestamp)]
     [:verAplic application]
     [:serie (str series)]

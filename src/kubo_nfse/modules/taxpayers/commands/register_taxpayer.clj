@@ -13,8 +13,7 @@
    [:municipality-code (:municipality-code fields/schemas)]
    [:municipal-registration {:optional true} (:municipal-registration fields/schemas)]
    [:simples-nacional (:simples-nacional fields/schemas)]
-   [:special-tax-regime {:optional true} (:special-tax-regime fields/schemas)]
-   [:environment (field/one-of "homologation" "production")]])
+   [:special-tax-regime {:optional true} (:special-tax-regime fields/schemas)]])
 
 (defn- insert! [ds api-client-id input]
   (let [document (document/normalize (:document input))]
@@ -25,19 +24,16 @@
                                               :api-client-id api-client-id
                                               :document      document
                                               :document-type (document/kind document)})]
-                        :on-conflict [:api-client-id :document :environment]
+                        :on-conflict [:api-client-id :document]
                         :do-nothing  true
                         :returning   [:id]})
         first)))
 
 (defn execute
-  "Cadastra um contribuinte para o cliente de API. Uma instância de homologação não aceita
-  contribuintes de produção."
-  [{:keys [ds environment]} {:keys [api-client-id taxpayer]}]
+  "Cadastra um contribuinte para o cliente de API. O mesmo cadastro serve à homologação e à produção."
+  [{:keys [ds]} {:keys [api-client-id taxpayer]}]
   (if-let [error (validation/error Input taxpayer)]
     {:error error}
-    (if (and (= "production" (:environment taxpayer)) (not= "production" environment))
-      {:error {:code :environment-not-allowed}}
-      (if-let [created (insert! ds api-client-id taxpayer)]
-        {:ok created}
-        {:error {:code :taxpayer-already-exists}}))))
+    (if-let [created (insert! ds api-client-id taxpayer)]
+      {:ok created}
+      {:error {:code :taxpayer-already-exists}})))

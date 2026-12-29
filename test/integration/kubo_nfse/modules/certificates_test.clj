@@ -34,8 +34,7 @@
                                :taxpayer      {:document          document
                                                :legal-name        "Empresa Fictícia"
                                                :municipality-code "3550308"
-                                               :simples-nacional  "not_opted"
-                                               :environment       "homologation"}})
+                                               :simples-nacional  "not_opted"}})
                              [:ok :id])})))
 
 (defn- upload [options]

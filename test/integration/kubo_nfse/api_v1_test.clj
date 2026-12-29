@@ -21,17 +21,14 @@
 
 (def ^:dynamic *base-url* nil)
 
-(defn- with-api
-  ([f] (with-api "homologation" f))
-  ([environment f]
-   (let [system (system/start! :api {:environment environment
-                                     :certificates (custody/api-config)
-                                     :db          database/*config*
-                                     :http        {:host "127.0.0.1" :port 0}})
-         port   (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (::system/http system))))]
-     (try
-       (binding [*base-url* (str "http://127.0.0.1:" port)] (f))
-       (finally (system/stop! system))))))
+(defn- with-api [f]
+  (let [system (system/start! :api {:certificates (custody/api-config)
+                                    :db           database/*config*
+                                    :http         {:host "127.0.0.1" :port 0}})
+        port   (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (::system/http system))))]
+    (try
+      (binding [*base-url* (str "http://127.0.0.1:" port)] (f))
+      (finally (system/stop! system)))))
 
 (use-fixtures :each database/with-migrated-database with-api)
 
@@ -56,8 +53,7 @@
   {:document          "12.ABC.345/01DE-35"
    :legal_name        "Empresa Fictícia Ltda"
    :municipality_code "3550308"
-   :simples_nacional  "me_epp"
-   :environment       "homologation"})
+   :simples_nacional  "me_epp"})
 
 (defn- code [response]
   (get-in response [:body :error :code]))
@@ -95,8 +91,7 @@
             :municipality_code      "3550308"
             :municipal_registration nil
             :simples_nacional       "me_epp"
-            :special_tax_regime     "none"
-            :environment            "homologation"}
+            :special_tax_regime     "none"}
            (dissoc (:body shown) :created_at)))
     (is (re-matches #"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d.*Z" (get-in shown [:body :created_at])))
     (testing "o mesmo documento, com outra pontuação, não se repete"
@@ -109,7 +104,7 @@
                   (let [response (request "POST" "/v1/taxpayers" api-key body)]
                     (is (= [422 "invalid_input"] [(:status response) (code response)]))
                     (get-in response [:body :error :details])))]
-    (is (= #{:document :legal_name :municipality_code :simples_nacional :environment}
+    (is (= #{:document :legal_name :municipality_code :simples_nacional}
            (set (keys (details {})))))
     (is (= {:document ["CPF ou CNPJ inválido"]} (details (assoc taxpayer :document "11222333000182"))))
     (is (= {:document ["CPF ou CNPJ inválido"]} (details (assoc taxpayer :document ""))))
@@ -117,12 +112,6 @@
     (is (= {:apelido ["campo desconhecido"]} (details (assoc taxpayer :apelido "x"))))
     (is (= {:legal_name ["texto de 1 a 300 caracteres, sem caracteres de controle"]} (details (assoc taxpayer :legal_name "  "))))
     (is (= [:simples_nacional] (keys (details (assoc taxpayer :simples_nacional "sim")))))))
-
-(deftest production-taxpayers-need-a-production-instance
-  (let [{:keys [api-key]} (create-client!)
-        register #(request "POST" "/v1/taxpayers" api-key (assoc taxpayer :environment "production"))]
-    (is (= "environment_not_allowed" (code (register))))
-    (with-api "production" #(is (= 201 (:status (register)))))))
 
 (deftest update-taxpayer
   (let [{:keys [api-key]} (create-client!)

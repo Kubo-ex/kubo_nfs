@@ -6,8 +6,7 @@
    [kubo-nfse.platform.http.result-response :as result-response]))
 
 (def ^:private errors
-  {:environment-not-allowed [422 "Esta instância só aceita contribuintes de homologação."]
-   :taxpayer-already-exists [409 "Já existe um contribuinte com este documento neste ambiente."]
+  {:taxpayer-already-exists [409 "Já existe um contribuinte com este documento."]
    :taxpayer-not-found      [404 "Contribuinte não encontrado."]})
 
 (defn- register [deps]

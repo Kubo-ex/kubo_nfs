@@ -40,9 +40,8 @@ CREATE TABLE taxpayers (
   legal_name            text NOT NULL,
   simples_nacional      text NOT NULL,      -- not_opted | mei | me_epp (opSimpNac) 🟢
   special_tax_regime    text NOT NULL,      -- none | cooperative | … (regEspTrib) 🟢
-  environment           text NOT NULL CHECK (environment IN ('homologation','production')),
   created_at            timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (api_client_id, document, environment)
+  UNIQUE (api_client_id, document)
 );
 
 -- Certificados A1 (ADR-0007)
@@ -91,9 +90,10 @@ CREATE INDEX certificate_usage_certificate ON certificate_usage (certificate_id,
 -- Numeração da DPS
 CREATE TABLE dps_counters (
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  environment           text NOT NULL,      -- homologation | production (ADR-0012)
   series                text NOT NULL,      -- formato do leiaute 🟡
   last_number           bigint NOT NULL DEFAULT 0,
-  PRIMARY KEY (taxpayer_id, series)
+  PRIMARY KEY (taxpayer_id, environment, series)
 );
 
 -- Emissões
@@ -101,8 +101,9 @@ CREATE TABLE issuances (
   id                    uuid PRIMARY KEY,
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
   api_client_id         uuid NOT NULL REFERENCES api_clients(id),
+  environment           text NOT NULL CHECK (environment IN ('homologation','production')),
   idempotency_key       text NOT NULL,
-  dps_id                char(45) NOT NULL UNIQUE,   -- 🟢 "DPS"+42, ver docs/specs/identificadores.md
+  dps_id                char(45) NOT NULL,   -- 🟢 "DPS"+42, ver docs/specs/identificadores.md
   series                char(5) NOT NULL,   -- 5 dígitos
   number                bigint NOT NULL,
   status                text NOT NULL,
@@ -117,8 +118,9 @@ CREATE TABLE issuances (
   substitutes_id        uuid REFERENCES issuances(id),
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (api_client_id, idempotency_key),
-  UNIQUE (taxpayer_id, series, number)
+  UNIQUE (api_client_id, environment, idempotency_key),
+  UNIQUE (taxpayer_id, environment, series, number),
+  UNIQUE (environment, dps_id)
 );
 CREATE INDEX issuances_status ON issuances (status) WHERE status IN ('received','signed','sent','retrying','cancel_requested');
 
@@ -136,6 +138,7 @@ CREATE TABLE issuance_events (
 CREATE TABLE fiscal_documents (
   id                    uuid PRIMARY KEY,
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  environment           text NOT NULL,
   kind                  text NOT NULL CHECK (kind IN ('dps','nfse','event')),
   role                  text NOT NULL CHECK (role IN ('provider','taker','intermediary','other')),
   source                text NOT NULL CHECK (source IN ('issued','captured','uploaded')),
@@ -149,18 +152,20 @@ CREATE TABLE fiscal_documents (
   nonce                 bytea NOT NULL,
   issued_at             timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (taxpayer_id, access_key, kind)
+  UNIQUE (taxpayer_id, environment, access_key, kind)
 );
 CREATE INDEX fiscal_documents_sha ON fiscal_documents (sha256);
 
 -- Cursor de captura no ADN
 CREATE TABLE capture_cursors (
-  taxpayer_id           uuid PRIMARY KEY REFERENCES taxpayers(id),
+  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
+  environment           text NOT NULL,
   last_nsu              bigint NOT NULL DEFAULT 0,
   next_allowed_at       timestamptz NOT NULL DEFAULT now(),
   status                text NOT NULL DEFAULT 'active',
   last_error            text,
-  updated_at            timestamptz NOT NULL DEFAULT now()
+  updated_at            timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (taxpayer_id, environment)
 );
 
 -- Fila de jobs (ADR-0005)
@@ -214,8 +219,8 @@ CREATE TABLE municipalities (
 
 | Regra | Como é garantida |
 |---|---|
-| Mesma `Idempotency-Key` não gera duas emissões | `UNIQUE (api_client_id, idempotency_key)` |
-| Número da DPS nunca se repete | `UNIQUE (taxpayer_id, series, number)` + `dps_counters` com `SELECT … FOR UPDATE` |
+| Mesma `Idempotency-Key` não gera duas emissões | `UNIQUE (api_client_id, environment, idempotency_key)` |
+| Número da DPS nunca se repete | `UNIQUE (taxpayer_id, environment, series, number)` + `dps_counters` com `SELECT … FOR UPDATE` |
 | Um certificado ativo por contribuinte | índice único parcial `certificates_one_active` |
 | Histórico e auditoria imutáveis | gatilho no banco em `certificate_usage`; o mesmo em `issuance_events` |
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |

@@ -6,11 +6,11 @@
    :document-type      "cnpj"
    :municipality-code  "3550308"
    :simples-nacional   "not_opted"
-   :special-tax-regime "none"
-   :environment        "homologation"})
+   :special-tax-regime "none"})
 
 (def emission
-  {:series      1
+  {:environment "homologation"
+   :series      1
    :number      42
    :issued-at   (java.time.OffsetDateTime/parse "2026-12-29T10:00:00-03:00")
    :application "kubo_nfse-teste"})

@@ -4,12 +4,13 @@
   cancelada."
   (:require
    [clojure.tools.logging :as log]
+   [kubo-nfse.integrations.archive.save :as archive]
    [kubo-nfse.integrations.sefin.find-event :refer [find-event]]
    [kubo-nfse.integrations.sefin.register-event :refer [register-event!]]
    [kubo-nfse.integrations.vault.open :refer [open!]]
    [kubo-nfse.modules.issuance.db.change-status :refer [change-status!]]
+   [kubo-nfse.modules.issuance.db.link-document :refer [link-document!]]
    [kubo-nfse.modules.issuance.db.notify :refer [notify!]]
-   [kubo-nfse.modules.issuance.db.save-document :refer [save-document!]]
    [kubo-nfse.modules.issuance.domain.build-cancellation :refer [build-cancellation event-code]]
    [kubo-nfse.modules.issuance.domain.layout :as layout]
    [kubo-nfse.platform.db.jsonb :as jsonb]
@@ -39,32 +40,34 @@
 
 (defn- finish!
   "Conclui o pedido e avisa o cliente. Se outro job concluiu antes, não faz nada."
-  [ds {:keys [id cancellation-id] :as issuance} to {:keys [changes event-xml type details]}]
+  [{:keys [ds archive]} {:keys [id cancellation-id taxpayer-id environment] :as issuance} to {:keys [changes event-xml type details]}]
   (jdbc/with-transaction [tx ds]
     (when (change-status! tx issuance to {:detail details})
       (query/run! tx {:update :cancellations
                       :set    (assoc changes :finished-at [:now])
                       :where  [:= :id cancellation-id]})
       (when event-xml
-        (save-document! tx id "cancellation" event-xml))
+        (link-document! tx id "cancellation" (archive/save! tx archive {:taxpayer-id taxpayer-id
+                                                                        :environment environment
+                                                                        :xml         event-xml})))
       (notify! tx issuance type details)))
   {:ok {:id id}})
 
-(defn- cancel! [ds {:keys [access-key] :as issuance} event-xml]
-  (finish! ds issuance :canceled {:changes   {:status "registered"}
-                                  :event-xml event-xml
-                                  :type      "issuance.canceled"
-                                  :details   {:access_key access-key}}))
+(defn- cancel! [deps {:keys [access-key] :as issuance} event-xml]
+  (finish! deps issuance :canceled {:changes   {:status "registered"}
+                                    :event-xml event-xml
+                                    :type      "issuance.canceled"
+                                    :details   {:access_key access-key}}))
 
-(defn- reject! [ds issuance messages]
-  (finish! ds issuance :authorized {:changes {:status "rejected" :rejection (jsonb/encode messages)}
-                                    :type    "issuance.cancellation_rejected"
-                                    :details {:messages messages}}))
+(defn- reject! [deps issuance messages]
+  (finish! deps issuance :authorized {:changes {:status "rejected" :rejection (jsonb/encode messages)}
+                                      :type    "issuance.cancellation_rejected"
+                                      :details {:messages messages}}))
 
-(defn- fail! [ds issuance reason]
-  (finish! ds issuance :authorized {:changes {:status "failed" :failure-reason reason}
-                                    :type    "issuance.cancellation_failed"
-                                    :details {:reason reason}}))
+(defn- fail! [deps issuance reason]
+  (finish! deps issuance :authorized {:changes {:status "failed" :failure-reason reason}
+                                      :type    "issuance.cancellation_failed"
+                                      :details {:reason reason}}))
 
 (defn- open-certificate [ds keyring {:keys [id taxpayer-id]} purpose]
   (open! ds keyring {:taxpayer-id taxpayer-id :purpose purpose :reference id}))
@@ -74,7 +77,7 @@
                   :set    {:attempts [:+ :attempts 1]}
                   :where  [:= :id cancellation-id]}))
 
-(defn- register! [{:keys [ds sefin]} {:keys [environment access-key attempts] :as issuance} certificate event-xml]
+(defn- register! [{:keys [ds sefin] :as deps} {:keys [environment access-key attempts] :as issuance} certificate event-xml]
   (count-attempt! ds issuance)
   (let [input                   {:environment environment
                                  :certificate certificate
@@ -85,11 +88,11 @@
         {:keys [code messages]} error
         existing                (when (= :rejected code) (find-event sefin input))]
     (cond
-      ok                                                (cancel! ds issuance ok)
-      (:ok existing)                                    (cancel! ds issuance (:ok existing))
+      ok                                                (cancel! deps issuance ok)
+      (:ok existing)                                    (cancel! deps issuance (:ok existing))
       (:error existing)                                 existing
-      (= :rejected code)                                (reject! ds issuance messages)
-      (and (= :certificate-refused code) (zero? attempts)) (fail! ds issuance "certificate_refused")
+      (= :rejected code)                                (reject! deps issuance messages)
+      (and (= :certificate-refused code) (zero? attempts)) (fail! deps issuance "certificate_refused")
       :else                                             {:error {:code code}})))
 
 (defn execute
@@ -105,9 +108,9 @@
       (cond
         (seq errors)
         (do (log/error "Cancelamento fora do XSD na emissão" (str issuance-id) "com" (count errors) "erros")
-            (fail! ds issuance "invalid_event"))
+            (fail! deps issuance "invalid_event"))
 
-        (and error (zero? attempts)) (fail! ds issuance "certificate_unavailable")
+        (and error (zero? attempts)) (fail! deps issuance "certificate_unavailable")
         error                        {:error error}
         :else                        (register! deps issuance (:ok mtls) (sign (serialize event) (:ok signing)))))
     {:ok {:id issuance-id}}))

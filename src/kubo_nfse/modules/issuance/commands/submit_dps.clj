@@ -2,6 +2,7 @@
   "Envio da DPS assinada. Regra central: enquanto a nota puder existir, a emissão nunca vira falha
   nem é reenviada sem consultar a Sefin antes."
   (:require
+   [kubo-nfse.integrations.archive.save :as archive]
    [kubo-nfse.integrations.sefin.fetch-nfse :refer [fetch-nfse]]
    [kubo-nfse.integrations.sefin.find-access-key :refer [find-access-key]]
    [kubo-nfse.integrations.sefin.submit-dps :refer [submit-dps!]]
@@ -9,9 +10,10 @@
    [kubo-nfse.modules.issuance.db.change-status :refer [change-status!]]
    [kubo-nfse.modules.issuance.db.conclude :refer [conclude!]]
    [kubo-nfse.modules.issuance.db.find-issuance :refer [find-issuance]]
+   [kubo-nfse.modules.issuance.db.link-document :refer [link-document!]]
    [kubo-nfse.modules.issuance.domain.nfse :as nfse]
+   [kubo-nfse.modules.issuance.queries.get-document :as get-document]
    [kubo-nfse.platform.db.jsonb :as jsonb]
-   [kubo-nfse.platform.db.query :as query]
    [kubo-nfse.platform.xml.parse :refer [parse]]
    [next.jdbc :as jdbc]))
 
@@ -19,19 +21,19 @@
   "A Sefin já tem uma nota para esta série e número."
   "E0014")
 
-(defn- find-dps-xml [ds issuance-id]
-  (:xml (first (query/run! ds {:select [:xml]
-                               :from   [:issuance-documents]
-                               :where  [:and [:= :issuance-id issuance-id] [:= :kind "dps"]]}))))
-
 (defn- done [issuance]
   {:ok {:id (:id issuance)}})
 
-(defn- authorize! [{:keys [ds issuance]} {:keys [access-key nfse-xml]}]
+(defn- save-nfse! [tx archive {:keys [id taxpayer-id environment]} nfse-xml]
+  (link-document! tx id "nfse" (archive/save! tx archive {:taxpayer-id taxpayer-id
+                                                          :environment environment
+                                                          :xml         nfse-xml})))
+
+(defn- authorize! [{:keys [ds archive issuance]} {:keys [access-key nfse-xml]}]
   (let [number (nfse/number (parse nfse-xml))]
     (conclude! ds issuance :authorized
                {:changes  {:access-key access-key :nfse-number number :authorized-at [:now]}
-                :nfse-xml nfse-xml
+                :save-documents! #(save-nfse! % archive issuance nfse-xml)
                 :details  {:access_key access-key :nfse_number number}})
     (done issuance)))
 
@@ -110,25 +112,30 @@
               (submit! context)
               (done (:issuance context))))))
 
+(defn- send! [{:keys [ds keyring issuance first-time?] :as context}]
+  (let [{certificate :ok error :error} (open! ds keyring {:taxpayer-id (:taxpayer-id issuance)
+                                                          :purpose     "mtls_sefin"
+                                                          :reference   (:id issuance)})]
+    (cond
+      (nil? error) (proceed! (assoc-in context [:sefin-input :certificate] certificate))
+      first-time?  (fail! context "certificate_unavailable")
+      :else        (postpone! context (:code error)))))
+
 (defn execute
   "Envia a DPS e grava o resultado. Em uma nova tentativa, consulta a Sefin antes de reenviar."
-  [{:keys [ds keyring sefin]} {:keys [issuance-id]}]
-  (if-let [{:keys [id taxpayer-id environment dps-id status] :as issuance}
+  [{:keys [ds] :as deps} {:keys [issuance-id]}]
+  (if-let [{:keys [id api-client-id environment dps-id status] :as issuance}
            (find-issuance ds issuance-id ["signed" "sent" "retrying"])]
-    (let [first-time?                    (= "signed" status)
-          {certificate :ok error :error} (open! ds keyring {:taxpayer-id taxpayer-id
-                                                            :purpose     "mtls_sefin"
-                                                            :reference   id})
-          context                        {:ds          ds
-                                          :sefin       sefin
-                                          :issuance    issuance
-                                          :first-time? first-time?
-                                          :sefin-input {:environment environment
-                                                        :certificate certificate
-                                                        :dps-id      dps-id
-                                                        :dps-xml     (find-dps-xml ds id)}}]
-      (cond
-        (nil? error) (proceed! context)
-        first-time?  (fail! context "certificate_unavailable")
-        :else        (postpone! context (:code error))))
+    (let [{dps-xml :ok error :error} (get-document/execute deps {:api-client-id api-client-id
+                                                                 :issuance-id   id
+                                                                 :kind          "dps"})
+          context                    (assoc (select-keys deps [:ds :keyring :sefin :archive])
+                                            :issuance    issuance
+                                            :first-time? (= "signed" status)
+                                            :sefin-input {:environment environment
+                                                          :dps-id      dps-id
+                                                          :dps-xml     dps-xml})]
+      (if error
+        (postpone! context (:code error))
+        (send! context)))
     {:ok {:id issuance-id}}))

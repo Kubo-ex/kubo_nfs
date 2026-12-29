@@ -43,13 +43,13 @@
 (deftest custody-key-errors-name-the-variable-only
   (let [kek     (secret/reveal (:keks (custody-keys/generate "k1")))
         message #(try (%1 %2) nil (catch Exception e (is (nil? (ex-cause e))) (ex-message e)))]
-    (is (= #{"k1" "k0"} (set (keys (:keys (secret/reveal (custody-keys/keyring
-                                                          (secret/secret (str kek "," (str/replace kek "k1:" "k0:"))))))))))
+    (is (= #{"k1" "k0"} (set (keys (:keys (secret/reveal (custody-keys/keyring "CERTIFICATE_KEKS"
+                                                                               (secret/secret (str kek "," (str/replace kek "k1:" "k0:"))))))))))
     (is (str/includes? (message custody-keys/public-key nil) "Defina UPLOAD_PUBLIC_KEY"))
     (is (= "UPLOAD_PUBLIC_KEY não tem uma chave válida" (message custody-keys/public-key "abc")))
     (is (= "UPLOAD_PRIVATE_KEY não tem uma chave válida" (message custody-keys/private-key (secret/secret "abc"))))
     (doseq [invalid ["" "sem-id" "k1:YWJj" (str kek "," kek)]]
-      (is (= "CERTIFICATE_KEKS não tem uma chave válida" (message custody-keys/keyring (secret/secret invalid)))
+      (is (= "CERTIFICATE_KEKS não tem uma chave válida" (message #(custody-keys/keyring "CERTIFICATE_KEKS" %) (secret/secret invalid)))
           invalid))))
 
 (deftest read-pfx

@@ -188,10 +188,10 @@
       (is (thrown? java.security.GeneralSecurityException (open-certificate! b "sign_dps"))))
     (testing "outra chave mestra com o mesmo id"
       (is (thrown? java.security.GeneralSecurityException
-                   (open-certificate! a "sign_dps" (custody-keys/keyring (:keks (custody-keys/generate "k1")))))))
+                   (open-certificate! a "sign_dps" (custody-keys/keyring "CERTIFICATE_KEKS" (:keks (custody-keys/generate "k1")))))))
     (testing "chave mestra ausente"
       (is (thrown-with-msg? Exception #"Chave mestra ausente"
-                            (open-certificate! a "sign_dps" (custody-keys/keyring (:keks (custody-keys/generate "k2")))))))
+                            (open-certificate! a "sign_dps" (custody-keys/keyring "CERTIFICATE_KEKS" (:keks (custody-keys/generate "k2")))))))
     (is (= [["sign_dps" "error"] ["sign_dps" "error"] ["sign_dps" "error"]] (usage)))))
 
 (deftest a-new-master-key-still-opens-old-certificates
@@ -199,7 +199,7 @@
     (activate! (submit! owner {}))
     (let [old     (secret/reveal (:keks (custody/worker-config)))
           new     (secret/reveal (:keks (custody-keys/generate "k2")))
-          keyring (custody-keys/keyring (secret/secret (str new "," old)))]
+          keyring (custody-keys/keyring "CERTIFICATE_KEKS" (secret/secret (str new "," old)))]
       (is (:ok (open-certificate! owner "sign_dps" keyring))))))
 
 (deftest no-audit-no-certificate

@@ -677,6 +677,9 @@
           },
           "404": {
             "$ref": "#/components/responses/E404"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
           }
         }
       }
@@ -781,6 +784,9 @@
           },
           "404": {
             "$ref": "#/components/responses/E404"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
           }
         }
       }
@@ -1416,6 +1422,16 @@
       },
       "E422": {
         "description": "Há campos inválidos; veja `details`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E503": {
+        "description": "O armazenamento dos XMLs não respondeu. Tente de novo em instantes.",
         "content": {
           "application/json": {
             "schema": {

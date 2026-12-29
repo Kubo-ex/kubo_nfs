@@ -25,12 +25,12 @@
 (defn- generate-keys! [directory]
   (doseq [file (key-files/create! directory)]
     (println "Criado" (str file)))
-  (println "Guarde uma cópia de .env.worker fora do servidor: sem ela, os certificados não abrem."))
+  (println "Guarde uma cópia de .env.worker fora do servidor: sem ela, os certificados e os XMLs não abrem."))
 
 (defn- show-usage! []
   (binding [*out* *err*]
     (println "Uso: kubo_nfse <comando>\n ")
-    (println (str "  " (str/join "\n  " ["api" "worker" "migrate" "generate-keys <pasta>" "add-admin-key <pasta>"])))))
+    (println (str "  " (str/join "\n  " ["api" "worker" "migrate" "generate-keys <pasta>" "add-missing-keys <pasta>"])))))
 
 (defn -main [& arguments]
   (try
@@ -41,9 +41,9 @@
       (and (= "generate-keys" (first arguments)) (= 2 (count arguments)))
       (generate-keys! (second arguments))
 
-      (and (= "add-admin-key" (first arguments)) (= 2 (count arguments)))
-      (when (key-files/add-admin-key! (second arguments))
-        (println "ADMIN_API_KEY acrescentada a .env.api"))
+      (and (= "add-missing-keys" (first arguments)) (= 2 (count arguments)))
+      (doseq [added (key-files/add-missing-keys! (second arguments))]
+        (println "Acrescentada" added))
 
       :else                     (do (show-usage!) (System/exit 2)))
     (catch Exception e

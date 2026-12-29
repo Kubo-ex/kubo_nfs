@@ -14,7 +14,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 2. ✅ Fila de jobs e registro de eventos (outbox) no Postgres.
 3. ✅ Clientes de API (chave por hash, criados em `/v1/clients` pelo administrador) e contribuintes.
 4. ✅ Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro, revogação. Falta recifrar por job na troca da KEK.
-5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
+5. ✅ Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional e verificação (ADR-0009). Falta provar contra um bucket real e ligar o bucket lock (ADR-0010), e recifrar por job na troca da chave.
 6. ✅ Domínio: montagem da DPS e validação no XSD, ID da DPS, máquina de estados. O que é emitido e as regras a confirmar: [specs/regras-da-dps.md](specs/regras-da-dps.md).
 7. ✅ Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin (emitir, consultar por DPS e por chave). Falta provar contra a Sefin real, com certificado de teste.
 8. ✅ `POST /v1/issuances`: emitir, consultar, baixar o XML e cancelar. Falta provar contra a Sefin real, com certificado de teste.

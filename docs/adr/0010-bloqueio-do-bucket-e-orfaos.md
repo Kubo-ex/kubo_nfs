@@ -1,6 +1,6 @@
 # ADR-0010: Bloqueio do bucket no R2 e objetos órfãos aceitos
 
-- **Status:** Accepted
+- **Status:** Accepted; a medição de órfãos deixou de ser necessária com a revisão do [ADR-0009](0009-xml-cifrado-no-cloudflare-r2.md) em 2026-12-29. O bloqueio e a ausência de `DELETE` continuam valendo.
 - **Data:** 2026-12-17
 - **Altera:** [ADR-0009](0009-xml-cifrado-no-cloudflare-r2.md) (jobs de manutenção, operações do cliente S3, proteção contra exclusão)
 

@@ -14,7 +14,8 @@
    :no-signing-certificate  [409 "O contribuinte não tem um certificado válido que possa assinar."]
    :issuance-not-found      [404 "Emissão não encontrada."]
    :issuance-not-authorized [409 "Só uma nota autorizada pode ser cancelada."]
-   :document-not-available  [404 "Este documento ainda não existe."]})
+   :document-not-available  [404 "Este documento ainda não existe."]
+   :archive-unavailable     [503 "O armazenamento dos XMLs não respondeu. Tente de novo em instantes."]})
 
 (defn- request-new [deps]
   (fn [{:keys [api-client-id environment headers json]}]

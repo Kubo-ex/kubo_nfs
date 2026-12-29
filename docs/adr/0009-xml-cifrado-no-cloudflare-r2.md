@@ -1,7 +1,7 @@
 # ADR-0009: XMLs cifrados no Cloudflare R2
 
 - **Status:** Accepted, alterado por [ADR-0010](0010-bloqueio-do-bucket-e-orfaos.md)
-- **Data:** 2026-12-17
+- **Data:** 2026-12-17, revisto em 2026-12-29 (ordem de gravação, nome do objeto e jobs)
 - **Substitui:** [ADR-0004](0004-xml-no-sistema-de-arquivos.md)
 
 ## Contexto
@@ -25,39 +25,45 @@ R2 com **cifragem no cliente** e **cliente S3 próprio**.
 
 **Cifragem**
 - Cada XML é comprimido (gzip) e cifrado com **AES-256-GCM** usando uma chave de dados (DEK) aleatória por objeto.
-- A DEK é cifrada pela **chave mestra de XML** (`XML_KEK`, com `key_id` versionado) e guardada em `fiscal_documents`, junto com o nonce. Nada que permita decifrar vai para o R2.
-- A `XML_KEK` é **diferente** da chave mestra dos certificados (ADR-0007): os processos `api` (para servir `GET …/xml`) e `worker` têm a `XML_KEK`; só o `worker` tem a chave dos certificados.
-- AAD do GCM inclui `taxpayer_id` e o `sha256` do XML original, impedindo trocar objetos entre registros.
-- Backup offline obrigatório da `XML_KEK`: **sem ela os XMLs ficam ilegíveis**. Rotação por `key_id` com recifragem gradual (re-wrap da DEK basta; o objeto não precisa ser reenviado).
+- A DEK é cifrada pela **chave mestra de XML** (`XML_KEKS`, com `key_id` versionado) e guardada em `archived_xmls`, no banco. Nada que permita decifrar vai para o R2.
+- A chave de XML é **diferente** da chave mestra dos certificados (ADR-0007): os processos `api` (para servir `GET …/xml`) e `worker` a têm; só o `worker` tem a chave dos certificados.
+- AAD do GCM inclui o id do registro, o `taxpayer_id`, o SHA-256 do XML original e o `key_id`, impedindo trocar conteúdos entre registros.
+- Backup offline obrigatório da chave de XML **e backup do banco, que tem as DEKs: sem qualquer um dos dois os XMLs ficam ilegíveis**. Rotação por `key_id` com recifragem gradual (re-wrap da DEK basta; o objeto não precisa ser reenviado).
 
 **Organização no bucket**
 - Um bucket por ambiente (`kubo-nfse-homologation`, `kubo-nfse-production`).
-- Chave do objeto: `xml/<aa>/<bb>/<sha256>.xml.gz.enc`, onde `sha256` é o hash do XML original. O mesmo XML recebido duas vezes vira um único objeto.
+- Chave do objeto: `xml/<aa>/<bb>/<hash>.xml.gz.enc`, onde `hash` é o SHA-256 do **conteúdo cifrado**. O mesmo nome tem sempre o mesmo conteúdo, então repetir um envio é seguro. (Com o hash do XML original, como previsto antes, o mesmo XML guardado por duas empresas teria o mesmo nome e DEKs diferentes: a segunda não abriria. O nome também revelaria à Cloudflare quem tem um XML conhecido.)
 - Objetos são **imutáveis**: upload com `If-None-Match: *` (não sobrescreve, 412 se já existe) 🟢; bucket lock de 5 anos no prefixo `xml/` (ADR-0010).
 
 **Ordem de gravação**
-1. Cifra e faz o `PUT` no R2 (com checksum do conteúdo enviado).
-2. Só depois faz o commit da linha em `fiscal_documents`.
-Uma falha entre 1 e 2 deixa no máximo um objeto órfão, nunca uma linha sem objeto.
+1. O XML é gravado **cifrado no banco**, em `archived_xmls`, na mesma transação do resultado da emissão.
+2. Um job do worker, em fila própria, faz o `PUT` no R2 e **lê o objeto de volta**.
+3. Só se o conteúdo lido for idêntico, a cópia do banco é apagada.
+
+- Se o R2 cair, as emissões continuam: os XMLs esperam no banco, legíveis pela API, e o envio é retomado.
+- A DPS só é enviada ao R2 24 h depois, porque uma nova tentativa na Sefin precisa dela.
+- **O R2 é opcional.** Sem configuração, os XMLs ficam cifrados no banco; ao configurá-lo, os que esperavam são enviados.
+- Antes, o `PUT` vinha primeiro. Isso exigiria o R2 no ar para gravar uma nota já autorizada, ou uma chamada externa no meio da transação.
 
 **Jobs de manutenção**
-- ~~Limpeza de órfãos~~ → medição de órfãos, sem exclusão (ADR-0010).
-- Verificação por amostragem: baixa, decifra e confere o `sha256`; divergência gera alerta.
+- ~~Limpeza~~ ~~e medição de órfãos~~: desnecessária, porque o registro existe no banco antes do objeto. Só a restauração de um backup antigo do banco deixaria objetos sem registro.
+- Retomada, de hora em hora, dos envios cujo job acabou sem sucesso.
+- Verificação: a cada hora, baixa e abre os 20 XMLs há mais tempo sem conferência; problema vira erro no log, repetido até ser resolvido.
 
-**Cliente S3 próprio** (`adapters/object_store/`)
-- Operações: `PUT` (condicional), `GET`, `HEAD`, `LIST` (paginado). ~~`DELETE`~~ removido pelo ADR-0010.
+**Cliente S3 próprio** (`integrations/archive/`)
+- Operações: `PUT` (condicional) e `GET`. ~~`DELETE`~~ removido pelo ADR-0010; ~~`HEAD`~~ e ~~`LIST`~~ não foram necessários.
 - Assinatura AWS SigV4 com `javax.crypto.Mac` (HMAC-SHA256), sobre `java.net.http.HttpClient`.
 - Testes com os vetores de teste públicos da SigV4 e com um servidor S3 falso em memória na integração.
 - Nenhuma dependência nova no `deps.edn`.
 
 **Credenciais**
-- Token de API do R2 restrito ao bucket do ambiente, com permissão de leitura e escrita de objetos; carregado como credencial do sistema (não no repositório nem no banco).
+- Tokens de API do R2 restritos aos dois buckets: só leitura na `api`, leitura e escrita no `worker`. Ficam nos env files de cada processo, nunca no repositório nem no banco.
 
 ## Consequências
 - ➕ O serviço deixa de depender do disco de um servidor; escalar `api` e `worker` em mais de uma máquina fica simples.
 - ➕ A Cloudflare armazena só dados cifrados, o que reduz o risco da transferência internacional (LGPD). Ainda assim, registrar a base legal e as cláusulas do provedor na política de privacidade do Kubo.
 - ➖ Dependência de um serviço externo e pago por armazenamento e operações (custo baixo no volume previsto 🔴 a estimar).
-- ➖ A `XML_KEK` vira peça crítica: perdê-la torna ilegíveis todos os XMLs guardados. Backup offline e teste de restauração obrigatórios.
+- ➖ A chave de XML vira peça crítica: perdê-la torna ilegíveis todos os XMLs guardados. Backup offline e teste de restauração obrigatórios.
 - ➖ 🟡 O R2 não tem versionamento de objetos; proteção contra exclusão por bucket lock (ADR-0010). Avaliar uma segunda cópia em outro provedor quando houver clientes em produção.
 - O adaptador isolado permite trocar para outro provedor S3-compatível (inclusive MinIO self-hosted) sem mudar o domínio.
 

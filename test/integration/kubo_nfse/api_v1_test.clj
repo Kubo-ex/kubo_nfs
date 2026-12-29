@@ -27,7 +27,7 @@
   (let [system (system/start! :api {:webhooks     {:private-network-allowed? true}
                                     :admin        {:api-key (secret/secret admin-key)}
                                     :certificates (custody/api-config)
-                                    :db           database/*config*
+                                    :archive (custody/archive-config) :db           database/*config*
                                     :http         {:host "127.0.0.1" :port 0}})
         port   (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (::system/http system))))]
     (try
@@ -131,7 +131,7 @@
             put     #(request "PUT" "/v1/webhook" api-key {:url %})
             shown   #(request "GET" "/v1/webhook" api-key nil)
             worker  (system/start! :worker {:certificates (custody/worker-config)
-                                            :db           database/*config*
+                                            :archive (custody/archive-config) :db           database/*config*
                                             :webhooks     {:private-network-allowed? true}
                                             :worker       {:id "teste" :heartbeat-interval-ms 1000 :concurrency 2
                                                            :poll-interval-ms 50 :lock-timeout-ms 60000}})]
@@ -244,7 +244,7 @@
                      :can_query true
                      :can_sign  true}
         worker      (system/start! :worker {:certificates (custody/worker-config)
-                                            :db           database/*config*
+                                            :archive (custody/archive-config) :db           database/*config*
                                             :worker       {:id                    "teste"
                                                            :heartbeat-interval-ms 1000
                                                            :concurrency           2
@@ -294,7 +294,7 @@
                      :iss             {:taxation "taxable"}}
             worker  (system/start! :worker {:certificates (custody/worker-config)
                                             :sefin        (:sefin deps)
-                                            :db           database/*config*
+                                            :archive (custody/archive-config) :db           database/*config*
                                             :worker       {:id "teste" :heartbeat-interval-ms 1000 :concurrency 2
                                                            :poll-interval-ms 50 :lock-timeout-ms 60000}})]
         (try
@@ -318,6 +318,13 @@
               (is (= [200 "application/xml"] [(.statusCode response) (.orElse (.firstValue (.headers response) "content-type") nil)]))
               (is (= (String. ^bytes (:xml (first (vals @notes))) "UTF-8") (.body response))))
             (is (= [404 404] (map :status [(request "GET" path other nil) (request "GET" (str path "/xml") other nil)])))
+            (testing "nota só no R2, que não responde"
+              (let [note [:= :id {:select [:xml-id] :from :issuance-documents :where [:= :kind "nfse"]}]
+                    [{:keys [content]}] (query/run! *ds* {:select [:content] :from :archived-xmls :where note})
+                    save! #(query/run! *ds* {:update :archived-xmls :set {:content % :archived-at (when-not % [:now])} :where note})]
+                (save! nil)
+                (is (= [503 "archive_unavailable"] ((juxt :status (comp :code :error :body)) (request "GET" (str path "/xml") api-key nil))))
+                (save! content)))
             (testing "cancelamento"
               (let [cancel #(request "POST" (str path "/cancel") %1 %2)
                     reason {:reason "issuance_error" :description "Valor informado errado"}]

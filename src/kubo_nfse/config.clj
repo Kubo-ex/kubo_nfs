@@ -24,6 +24,13 @@
                    [:upload-public-key [:maybe NonBlank]]
                    [:upload-private-key [:maybe [:fn secret/secret?]]]
                    [:keks [:maybe [:fn secret/secret?]]]]]
+   [:archive [:map {:closed true}
+              [:keks [:maybe [:fn secret/secret?]]]
+              [:store [:map {:closed true}
+                       [:endpoint [:maybe [:re {:error/message "R2_ENDPOINT deve ser https://…, sem barra no fim"} #"^https://[^/]+$"]]]
+                       [:access-key-id [:maybe NonBlank]]
+                       [:secret-access-key [:maybe [:fn secret/secret?]]]
+                       [:buckets [:map-of :string [:maybe [:re {:error/message "nome de bucket inválido"} #"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"]]]]]]]]
    [:webhooks [:map {:closed true}
                [:private-network-allowed? :boolean]]]
    [:http [:map {:closed true}

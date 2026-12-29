@@ -39,6 +39,9 @@
 (defn- shown [owner id]
   (:ok (get-issuance/execute {:ds *ds*} (assoc owner :issuance-id id))))
 
+(defn- signed-dps [owner id]
+  (:ok (get-document/execute (custody/deps *ds*) (assoc owner :issuance-id id :kind "dps"))))
+
 (defn- rows [table]
   (query/run! *ds* {:select [:*] :from table}))
 
@@ -67,13 +70,13 @@
       (let [owner (issuer/create! *ds*)
             id    (new-issuance! owner :request full-request)]
         (is (= "received" (:status (shown owner id))))
-        (is (= {:error {:code :document-not-available}} (get-document/execute {:ds *ds*} (assoc owner :issuance-id id :kind "nfse"))))
+        (is (= {:error {:code :document-not-available}} (get-document/execute (custody/deps *ds*) (assoc owner :issuance-id id :kind "nfse"))))
         (sign! id)
         (submit! sefin id)
         (let [{:keys [status access-key nfse-number number]} (shown owner id)
               note (first (vals @(:notes sefin)))]
           (is (= ["authorized" "77" 1 (:access-key note)] [status nfse-number number access-key]))
-          (is (= (seq (:xml note)) (seq (:ok (get-document/execute {:ds *ds*} (assoc owner :issuance-id id :kind "nfse"))))))
+          (is (= (seq (:xml note)) (seq (:ok (get-document/execute (custody/deps *ds*) (assoc owner :issuance-id id :kind "nfse"))))))
           (is (= ["received" "signed" "sent" "authorized"] (history)))
           (is (= [["issuance.authorized" {:access_key access-key :nfse_number "77"}]] (notifications))))
         (testing "jobs repetidos não fazem nada"
@@ -158,6 +161,19 @@
         (is (= ["GET" "POST"] (methods-called sefin)) "consulta antes de enviar")
         (is (= "authorized" (:status (shown owner id))))))))
 
+(deftest signed-dps-unavailable
+  (issuer/with-sefin *ds*
+    (fn [{:keys [deps] :as sefin}]
+      (let [owner (issuer/create! *ds*)
+            id    (new-issuance! owner)]
+        (sign! id)
+        (query/run! *ds* {:update :archived-xmls :set {:content nil :archived-at [:now]}})
+        (is (= {:error {:code :archive-unavailable}} (submit! sefin id)) "já está no R2, que não responde")
+        (is (= "signed" (:status (shown owner id))) "tenta de novo depois, sem falhar")
+        (is (= [] (methods-called sefin)))
+        (is (= 1 (count (query/run! (:ds deps) {:select [:id] :from :jobs :where [:and [:= :kind "archive_xml"] [:> :run-at [:now]]]})))
+            "por isso a DPS só vai para o R2 um dia depois")))))
+
 (deftest rejected
   (issuer/with-sefin *ds*
     (fn [{:keys [override] :as sefin}]
@@ -176,7 +192,7 @@
       (let [owner   (issuer/create! *ds*)
             ours    (new-issuance! owner)
             theirs  (new-issuance! owner :idempotency-key "pedido-2")
-            dps-xml #(:xml (first (query/run! *ds* {:select [:xml] :from :issuance-documents :where [:= :issuance-id %]})))
+            dps-xml #(signed-dps owner %)
             add!    #(swap! notes assoc (:dps-id %) %)]
         (run! sign! [ours theirs])
         (testing "a nota é desta DPS: um envio anterior já tinha dado certo"
@@ -224,7 +240,7 @@
         id    (new-issuance! owner)]
     (update-taxpayer/execute {:ds *ds*} (assoc owner :changes {:municipality-code "3304557"}))
     (sign! id)
-    (is (str/includes? (String. ^bytes (:xml (first (rows :issuance-documents))) "UTF-8") "<cLocEmi>3550308</cLocEmi>"))))
+    (is (str/includes? (String. ^bytes (signed-dps owner id) "UTF-8") "<cLocEmi>3550308</cLocEmi>"))))
 
 (deftest nothing-is-abandoned
   (let [owner  (issuer/create! *ds*)

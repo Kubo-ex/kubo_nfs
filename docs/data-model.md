@@ -15,6 +15,7 @@ api_clients ─┬─< taxpayers ─┬─< certificates ─┬─< certificate_
              ├── webhooks
              └─< outbox_events
 jobs · dps_counters · municipalities
+archived_xmls (XMLs, no banco ou no R2) ◄── issuance_documents, fiscal_documents
 ```
 
 ## Esquema (rascunho SQL)
@@ -149,11 +150,27 @@ CREATE TABLE issuance_events (
 CREATE INDEX issuance_events_issuance ON issuance_events (issuance_id, id);
 -- Um gatilho recusa UPDATE, DELETE e TRUNCATE em issuance_events.
 
--- Provisório: os XMLs vão para o R2, cifrados, quando o ADR-0009 for implementado.
+-- XML comprimido e cifrado (ADR-0009). Fica em `content` até estar no R2; depois, só lá.
+CREATE TABLE archived_xmls (
+  id               uuid PRIMARY KEY,
+  taxpayer_id      uuid NOT NULL REFERENCES taxpayers (id),
+  environment      text NOT NULL CHECK (environment IN ('homologation', 'production')),
+  xml_hash         char(64) NOT NULL,        -- SHA-256 do XML original
+  size_bytes       int NOT NULL,             -- do XML original
+  key_id           text NOT NULL,            -- chave mestra que cifrou `dek_enc`
+  dek_enc          bytea NOT NULL,           -- sem ela, o objeto no R2 não abre
+  object_hash      char(64) NOT NULL UNIQUE, -- SHA-256 do conteúdo cifrado; dá nome ao objeto
+  content          bytea,
+  archived_at      timestamptz,
+  verified_at      timestamptz,              -- última vez que foi lido do R2 e conferido
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  CHECK ((content IS NULL) = (archived_at IS NOT NULL))
+);
+
 CREATE TABLE issuance_documents (
   issuance_id      uuid NOT NULL REFERENCES issuances (id),
   kind             text NOT NULL CHECK (kind IN ('dps', 'nfse', 'cancellation')),
-  xml              bytea NOT NULL,
+  xml_id           uuid NOT NULL UNIQUE REFERENCES archived_xmls (id),
   created_at       timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (issuance_id, kind)
 );
@@ -175,7 +192,7 @@ CREATE TABLE cancellations (
 CREATE UNIQUE INDEX cancellations_one_open ON cancellations (issuance_id) WHERE status = 'requested';
 CREATE INDEX cancellations_issuance ON cancellations (issuance_id, requested_at);
 
--- Documentos fiscais (XML cifrado no Cloudflare R2, ADR-0009)
+-- Documentos fiscais (captura; o XML fica em archived_xmls)
 CREATE TABLE fiscal_documents (
   id                    uuid PRIMARY KEY,
   taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
@@ -186,16 +203,11 @@ CREATE TABLE fiscal_documents (
   access_key            char(50),
   nsu                   bigint,
   issuance_id           uuid REFERENCES issuances(id),
-  sha256                char(64) NOT NULL,   -- hash do XML original; define a chave do objeto no R2
-  size_bytes            int NOT NULL,
-  storage_key_id        text NOT NULL,       -- versão da XML_KEK
-  dek_enc               bytea NOT NULL,      -- DEK do objeto, cifrada pela XML_KEK
-  nonce                 bytea NOT NULL,
+  xml_id                uuid NOT NULL REFERENCES archived_xmls (id),
   issued_at             timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now(),
   UNIQUE (taxpayer_id, environment, access_key, kind)
 );
-CREATE INDEX fiscal_documents_sha ON fiscal_documents (sha256);
 
 -- Cursor de captura no ADN
 CREATE TABLE capture_cursors (
@@ -264,7 +276,7 @@ CREATE TABLE municipalities (
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
 | Leitor do feed não pula eventos | `outbox/record!` bloqueia por cliente até o fim da transação: ids ficam visíveis em ordem |
 | Só quem detém a reserva encerra um job | `UPDATE` condicionado a `locked_by` e `attempts` |
-| XML nunca alterado | objeto no R2 endereçado por SHA-256, `PUT` condicional sem sobrescrita, AAD com o hash (ADR-0009) |
+| XML nunca alterado | objeto no R2 endereçado pelo SHA-256 do conteúdo cifrado, `PUT` condicional sem sobrescrita, AAD com o hash do original (ADR-0009) |
 | Isolamento entre clientes | todo comando/consulta recebe o `api_client_id` autenticado e filtra por ele |
 
 ## Pontos a confirmar nos leiautes oficiais

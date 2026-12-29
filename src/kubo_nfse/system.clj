@@ -2,11 +2,14 @@
   "Componentes de cada processo (ADR-0011): `api` e `worker` partem do mesmo código,
   mas cada um só recebe a configuração que usa."
   (:require
+   [clojure.tools.logging :as log]
    [integrant.core :as ig]
+   [kubo-nfse.integrations.archive.object-store :as object-store]
    [kubo-nfse.integrations.sefin.endpoints :as sefin-endpoints]
    [kubo-nfse.modules.api-clients.queries.authenticate :as authenticate]
    [kubo-nfse.modules.api-clients.queries.authenticate-admin :as authenticate-admin]
    [kubo-nfse.modules.api-clients.routes :as api-clients-routes]
+   [kubo-nfse.modules.archive.jobs :as archive-jobs]
    [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
    [kubo-nfse.modules.certificates.routes :as certificates-routes]
    [kubo-nfse.modules.documentation.routes :as documentation-routes]
@@ -41,12 +44,19 @@
     (reject-worker-keys! config))
   (case process
     :api    {::db   (:db config)
+             ::archive (:archive config)
              ::http (assoc (:http config)
                            :db          (ig/ref ::db)
+                           :archive     (ig/ref ::archive)
                            :private-network-allowed? (get-in config [:webhooks :private-network-allowed?])
                            :admin-api-key (get-in config [:admin :api-key])
                            :upload-public-key (get-in config [:certificates :upload-public-key]))}
     :worker {::db        (:db config)
+             ::archive   (:archive config)
+             ::archiving {:db (ig/ref ::db)
+                          :archive (ig/ref ::archive)
+                          :id (get-in config [:worker :id])
+                          :poll-interval-ms (get-in config [:worker :poll-interval-ms])}
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
              ::rescue    (assoc (:worker config) :db (ig/ref ::db))
              ::resuming  {:db (ig/ref ::db)}
@@ -58,7 +68,7 @@
              ::queue     (merge (:worker config)
                                 (select-keys (:certificates config) [:keks :upload-private-key])
                                 ;; `:sefin` só vem na configuração dos testes.
-                                {:db (ig/ref ::db) :sefin (:sefin config sefin-endpoints/default)})}))
+                                {:db (ig/ref ::db) :archive (ig/ref ::archive) :sefin (:sefin config sefin-endpoints/default)})}))
 
 (defn- halt-quietly! [system]
   (try (ig/halt! system) (catch Exception _ nil)))
@@ -79,6 +89,10 @@
 (defmethod ig/init-key ::db [_ config]
   (datasource/create config))
 
+(defmethod ig/init-key ::archive [_ {:keys [keks store]}]
+  {:keyring (custody-keys/keyring "XML_KEKS" keks)
+   :store   (object-store/create store)})
+
 (defn- routes
   "Tudo em `/v1` exige chave: a do administrador para gerir clientes e a lista de municípios, a do
   cliente para o resto. Uma não abre as rotas da outra. A autenticação vem antes da leitura do corpo."
@@ -98,8 +112,9 @@
           (events-routes/routes deps)
           (municipalities-routes/routes deps)])])
 
-(defmethod ig/init-key ::http [_ {:keys [db host port admin-api-key private-network-allowed? upload-public-key]}]
+(defmethod ig/init-key ::http [_ {:keys [db archive host port admin-api-key private-network-allowed? upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db
+                                           :archive           archive
                                            :admin-api-key     admin-api-key
                                            :private-network-allowed? private-network-allowed?
                                            :upload-public-key (custody-keys/public-key upload-public-key)}))
@@ -135,11 +150,12 @@
 
 (def ^:private shutdown-timeout-ms 30000)
 
-(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms keks upload-private-key sefin]}]
+(defmethod ig/init-key ::queue [_ {:keys [db archive id concurrency poll-interval-ms keks upload-private-key sefin]}]
   (runner/start! db {:queue            "default"
                      :handlers         (job-handlers {:ds                 db
+                                                      :archive            archive
                                                       :sefin              sefin
-                                                      :keyring            (custody-keys/keyring keks)
+                                                      :keyring            (custody-keys/keyring "CERTIFICATE_KEKS" keks)
                                                       :upload-private-key (custody-keys/private-key upload-private-key)})
                      :worker-id        id
                      :concurrency      concurrency
@@ -164,3 +180,19 @@
 
 (defmethod ig/halt-key! ::webhooks [_ queue]
   (runner/stop! queue shutdown-timeout-ms))
+
+(defmethod ig/init-key ::archiving [_ {:keys [db archive id poll-interval-ms]}]
+  (let [deps {:ds db :archive archive}]
+    (if (:store archive)
+      {:maintenance (archive-jobs/start-maintenance! deps)
+       :queue       (runner/start! db {:queue            "archive"
+                                       :handlers         (archive-jobs/handlers deps)
+                                       :worker-id        id
+                                       :concurrency      4
+                                       :poll-interval-ms poll-interval-ms})}
+      (log/warn "R2 não configurado: os XMLs ficam cifrados no banco"))))
+
+(defmethod ig/halt-key! ::archiving [_ {:keys [maintenance queue]}]
+  (when queue
+    (scheduler/stop! maintenance)
+    (runner/stop! queue shutdown-timeout-ms)))

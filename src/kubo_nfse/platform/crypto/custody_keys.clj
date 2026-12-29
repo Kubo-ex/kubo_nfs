@@ -1,5 +1,5 @@
 (ns kubo-nfse.platform.crypto.custody-keys
-  "Chaves da custódia de certificados (ADR-0007): geração e leitura da configuração. Os erros
+  "Chaves mestras dos certificados (ADR-0007) e dos XMLs (ADR-0009): geração e leitura da configuração. Os erros
   dizem qual variável corrigir, sem mostrar o valor."
   (:require
    [clojure.string :as str]
@@ -25,13 +25,18 @@
       ;; Sem a causa: ela poderia trazer parte da chave.
       (throw (ex-info (str variable " não tem uma chave válida") {:variable variable})))))
 
+(defn generate-keks
+  "Uma chave mestra nova, no formato da configuração. `kek-id` a identifica."
+  [kek-id]
+  (secret/secret (str kek-id ":" (encode (aes-gcm/random-bytes 32)))))
+
 (defn generate
   "Chaves novas, já no formato da configuração. `kek-id` identifica a chave mestra."
   [kek-id]
   (let [pair (.generateKeyPair (doto (KeyPairGenerator/getInstance "RSA") (.initialize 3072)))]
     {:upload-public-key  (encode (.getEncoded (.getPublic pair)))
      :upload-private-key (secret/secret (encode (.getEncoded (.getPrivate pair))))
-     :keks               (secret/secret (str kek-id ":" (encode (aes-gcm/random-bytes 32))))}))
+     :keks               (generate-keks kek-id)}))
 
 (defn public-key [value]
   (parse "UPLOAD_PUBLIC_KEY" value
@@ -51,8 +56,8 @@
 
 (defn keyring
   "Secret com {:current id :keys {id bytes}}. A primeira chave cifra; as outras só abrem."
-  [value]
-  (parse "CERTIFICATE_KEKS" value
+  [variable value]
+  (parse variable value
          (fn [value]
            (let [keks (mapv kek (str/split (secret/reveal value) #","))]
              (when-not (apply distinct? (map first keks))

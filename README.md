@@ -12,6 +12,7 @@ Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSO
 |---|---|
 | Cadastro de contribuintes e custódia do certificado A1 | ✅ |
 | Emitir, consultar, baixar o XML e cancelar | ✅ com a Sefin simulada |
+| XMLs cifrados, no banco ou no Cloudflare R2 | ✅ com o R2 simulado |
 | Webhooks e feed de eventos | ✅ |
 | Documentação interativa da API | ✅ |
 | Captura das notas de serviços tomados | a fazer |
@@ -80,6 +81,8 @@ flowchart LR
   W -- "resultados" --> P
   W -- "TLS com o certificado A1" --> S["Sefin Nacional"]
   W -- "webhook assinado" --> C
+  W -- "XMLs cifrados" --> R[("Cloudflare R2<br/>opcional")]
+  R -- "XMLs cifrados" --> A
 ```
 
 ### O que acontece em uma emissão
@@ -110,13 +113,14 @@ sequenceDiagram
 - **Não duplica:** repetir o pedido com a mesma `Idempotency-Key` devolve a mesma emissão. Sem resposta da Sefin, o worker consulta antes de reenviar.
 - **Não dá falso "falhou":** enquanto a nota puder existir, a emissão fica em `retrying` e o worker continua tentando.
 - **Protege o certificado:** ele é guardado cifrado, e a chave mestra fica só no worker.
+- **Protege os XMLs:** são cifrados antes de ir para o banco ou para o R2, e o banco só apaga a cópia dele depois de ler o R2 e conferir.
 
 ### Organização do código
 
 | Pasta | Conteúdo |
 |---|---|
 | `src/kubo_nfse/modules/` | um módulo por assunto, cada um com `domain/` (regras), `commands/` (mudam o estado) e `queries/` (só leem) |
-| `src/kubo_nfse/integrations/` | Sefin, cofre de certificados e entrega de webhooks |
+| `src/kubo_nfse/integrations/` | Sefin, cofre de certificados, guarda dos XMLs e entrega de webhooks |
 | `src/kubo_nfse/platform/` | banco, fila, HTTP, criptografia e XML |
 | `resources/` | configuração, migrações e leiautes oficiais (XSD) |
 | `docs/` | arquitetura, decisões e especificações |
@@ -144,7 +148,7 @@ make up         # sobe o PostgreSQL local
 make migrate    # cria as tabelas
 ```
 
-**Guarde uma cópia de `.env.worker` em lugar seguro, fora deste computador.** Sem a chave mestra que está nele, os certificados guardados não abrem mais.
+**Guarde uma cópia de `.env.worker` em lugar seguro, fora deste computador.** Sem as chaves mestras que estão nele, os certificados e os XMLs guardados não abrem mais.
 
 ### Passo 2: ligar
 
@@ -371,6 +375,8 @@ A especificação OpenAPI fica em `/openapi.json` ([arquivo](resources/docs/open
 | `database_unavailable` | rode `make up` |
 | `401` | a chave está errada ou o cliente foi bloqueado. Rotas de clientes e o preenchimento de municípios exigem a chave do administrador; as demais, a do cliente |
 | Falta `ADMIN_API_KEY` em `.env.api` | rode `make env`, que a acrescenta, e reinicie a API |
+| `Defina XML_KEKS` ao ligar | rode `make env`, que acrescenta a chave, e guarde uma nova cópia de `.env.worker` |
+| `503 archive_unavailable` | o R2 não respondeu ou recusou o acesso; o log da API mostra o motivo |
 | `400 invalid_environment` | envie `Kubo-Environment: homologation` ou `production` |
 | `409 no_signing_certificate` | repita o passo 5; o certificado pode ter vencido |
 | `409 idempotency_key_reused` | essa chave já foi usada com outros dados; use outra |
@@ -414,11 +420,37 @@ A mesma instalação atende homologação e produção; quem escolhe é cada emi
 
 | Arquivo | Conteúdo | Quem recebe |
 |---|---|---|
-| `.env` | banco, porta | API, worker e migrações |
-| `.env.api` | chave do administrador e chave pública de envio de certificados | só a API |
-| `.env.worker` | chave mestra dos certificados e chave privada de envio | só o worker |
+| `.env` | banco, porta, endereço e buckets do R2 | API, worker e migrações |
+| `.env.api` | chave do administrador, chave pública de envio de certificados e chave mestra dos XMLs | só a API |
+| `.env.worker` | chaves mestras dos certificados e dos XMLs, e chave privada de envio | só o worker |
 
 O Makefile carrega os arquivos sozinho, e nenhum vai para o repositório. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`. Todas as opções estão em [`resources/config.edn`](resources/config.edn).
+
+### Guardar os XMLs no Cloudflare R2
+
+É opcional. Sem o R2, os XMLs ficam cifrados no banco. Ao ligá-lo, os que já existem são enviados também.
+
+1. Na Cloudflare, crie dois buckets privados, um para cada ambiente, com a localização `enam`, a mais próxima do Brasil.
+2. No bucket de produção, crie uma regra de bloqueio (*bucket lock*) para o prefixo `xml/`, com 5 anos de retenção. Ela impede apagar notas, até por engano.
+3. Crie dois tokens de API do R2 restritos a esses buckets: um só de leitura, para a API, e um de leitura e escrita, para o worker.
+4. Em `.env`, com o endereço S3 da sua conta:
+
+   ```
+   R2_ENDPOINT=https://ID_DA_CONTA.r2.cloudflarestorage.com
+   R2_BUCKET_HOMOLOGATION=kubo-nfse-homologation
+   R2_BUCKET_PRODUCTION=kubo-nfse-production
+   ```
+
+5. Em `.env.api`, o token de leitura; em `.env.worker`, o de leitura e escrita:
+
+   ```
+   R2_ACCESS_KEY_ID=...
+   R2_SECRET_ACCESS_KEY=...
+   ```
+
+6. Reinicie a API e o worker. Uma configuração incompleta impede a partida e diz o que falta.
+
+**Para abrir um XML do R2 são necessários a chave mestra e o banco**, que guarda a chave de cada arquivo. Mantenha cópias dos dois fora do servidor.
 
 ## Desenvolvimento
 - `make` lista todos os comandos.

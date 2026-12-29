@@ -14,7 +14,7 @@ SOURCES := src test build.clj
 .PHONY: env up down psql migrate
 env: ## Cria .env, .env.api e .env.worker, com chaves novas; nunca sobrescreve
 	@test -e .env || { install -m 600 .env.example .env && echo "Criado .env"; }
-	@if [ -e .env.api ] && [ -e .env.worker ]; then clojure -M:run add-admin-key . && echo "As chaves dos certificados já existem: não foram alteradas"; \
+	@if [ -e .env.api ] && [ -e .env.worker ]; then clojure -M:run add-missing-keys . && echo "As chaves que já existiam não foram alteradas"; \
 	else clojure -M:run generate-keys .; fi
 up: ## Sobe o PostgreSQL local
 	docker compose up -d --wait

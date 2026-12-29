@@ -14,7 +14,7 @@
  └──────────────┘ ◄────────────── └──────────────────────────┘
         │                                   │
         └──────── PostgreSQL ───────────────┤
-                                            └── HTTPS (SigV4) ──► Cloudflare R2: xml/aa/bb/<sha256>.xml.gz.enc (cifrado)
+                                            └── HTTPS (SigV4) ──► Cloudflare R2: xml/aa/bb/<hash>.xml.gz.enc (cifrado)
 ```
 
 ## Estrutura do repositório
@@ -38,12 +38,14 @@ kubo_nfse/
 │   │   ├── documentation/   # OpenAPI e a página /docs (Scalar)
 │   │   ├── taxpayers/       # contribuintes
 │   │   ├── certificates/    # custódia do A1
+│   │   ├── archive/         # envio dos XMLs ao R2 e conferência
 │   │   ├── capture/         # captura no ADN
 │   │   ├── events/          # feed e entrega de webhooks
 │   │   ├── municipalities/  # lista de adesão ao emissor nacional
 │   │   └── monitoring/      # /health e sinal de vida do worker
 │   │       └── (cada módulo: domain/ commands/ queries/ db/ routes.clj jobs.clj)
-│   ├── integrations/{sefin,adn,r2}/
+│   ├── integrations/{sefin,adn}/
+│   │   ├── archive/         # XMLs: cifra, guarda, envia ao R2 e abre (ADR-0009)
 │   │   └── vault/           # cofre dos certificados: único que os abre (ADR-0007)
 │   ├── shared/              # regras puras usadas por mais de um módulo (CPF/CNPJ, campos)
 │   └── platform/{db,queue,outbox,http,crypto,xml}/ · scheduler.clj · secret.clj
@@ -89,7 +91,14 @@ Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platfo
 
 **Numeração:** por documento, ambiente e série, porque é assim que a Sefin identifica a DPS. Dois clientes de API com a mesma empresa compartilham a sequência. A série padrão é 1; quem já emite por outro sistema deve enviar outra em `series`. Uma emissão recusada não devolve o número.
 
-**Provisório:** até o ADR-0009 ser implementado, os XMLs ficam no Postgres, em `issuance_documents`, sem cifra própria, assim como os demais dados do pedido.
+## Guarda dos XMLs
+
+1. `archive/save!` comprime e cifra o XML e o grava em `archived_xmls`, na transação do resultado, e agenda `archive_xml`.
+2. `archive_xml`, na fila `archive`, envia ao R2, lê de volta e só então apaga a cópia do banco. A fila é separada para um R2 lento não atrasar emissões.
+3. `archive/open` lê do banco ou do R2, sem que o módulo precise saber onde está. R2 fora do ar: `503 archive_unavailable`.
+4. A cada hora: retoma envios parados e confere os 20 XMLs há mais tempo sem leitura.
+
+Sem R2 configurado, o passo 2 não roda e os XMLs ficam cifrados no banco (ADR-0009).
 
 ## Fluxo de cancelamento
 
@@ -135,11 +144,11 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 - Processo `api` sem a KEK, e se recusa a iniciar com ela; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
 - Logs sem certificado, senha, chave de API ou XML completo de contribuinte. Os dados de um `ex-info` aparecem no log: nunca coloque neles valores sensíveis fora de um `Secret`.
-- XMLs cifrados no cliente (AES-256-GCM, DEK por objeto) antes de ir para o R2; `XML_KEK` em `api` e `worker`, separada da chave dos certificados (ADR-0009).
+- XMLs cifrados no cliente (AES-256-GCM, DEK por objeto) antes de ir para o R2; `XML_KEKS` em `api` e `worker`, separada da chave dos certificados (ADR-0009).
 - Repositório público: `.gitignore` bloqueia `.pfx`, `.p12`, `.pem`, `.key`, `.env`; fixtures só anonimizadas.
 
 ## Operação
 
 - Um servidor (VPS) com Postgres, `api` e `worker` (dois serviços systemd); XMLs cifrados no Cloudflare R2 (ADR-0009).
-- Backup diário cifrado do banco fora do servidor; backup offline das chaves mestras (certificados e `XML_KEK`); teste de restauração mensal, incluindo ler XMLs do R2 a partir do backup.
+- Backup diário cifrado do banco fora do servidor; backup offline das chaves mestras (certificados e XMLs); teste de restauração mensal, incluindo ler XMLs do R2 a partir do backup.
 - Health checks: `/health` (api) e heartbeat do worker no banco.

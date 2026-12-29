@@ -24,6 +24,7 @@ kubo_nfse/
 ├── deps.edn · build.clj
 ├── resources/
 │   ├── migrations/          # migratus (SQL)
+│   ├── docs/                # OpenAPI e Scalar, servidos em /docs
 │   ├── xsd/                 # leiautes oficiais versionados
 │   └── config.edn           # configuração por ambiente (sem segredos)
 ├── src/kubo_nfse/
@@ -34,6 +35,7 @@ kubo_nfse/
 │   ├── modules/
 │   │   ├── issuance/        # emissão, cancelamento, substituição
 │   │   ├── api_clients/     # clientes de API e autenticação
+│   │   ├── documentation/   # OpenAPI e a página /docs (Scalar)
 │   │   ├── taxpayers/       # contribuintes
 │   │   ├── certificates/    # custódia do A1
 │   │   ├── capture/         # captura no ADN
@@ -125,6 +127,7 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 - Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Clientes são criados, trocados e bloqueados em `/v1/clients`, só com a chave do administrador (`ADMIN_API_KEY`), que fica no ambiente da api. Uma chave não abre as rotas da outra.
 - O ambiente vem do cabeçalho `Kubo-Environment` em cada emissão ou captura, sem padrão, e é gravado nela (ADR-0012).
 - Env files separados por processo (`.env`, `.env.api`, `.env.worker`), carregados por `bin/with-env`, que os lê como dados e nunca os executa.
+- `/docs` e `/openapi.json` são públicos e não contêm dados. O Scalar fica no repositório, com versão fixa, e a política de conteúdo (CSP) impede a página de carregar ou enviar algo para fora.
 - Processo `api` sem a KEK, e se recusa a iniciar com ela; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
 - Logs sem certificado, senha, chave de API ou XML completo de contribuinte. Os dados de um `ex-info` aparecem no log: nunca coloque neles valores sensíveis fora de um `Secret`.

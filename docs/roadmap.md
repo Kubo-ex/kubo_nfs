@@ -19,7 +19,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 7. ✅ Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin (emitir, consultar por DPS e por chave). Falta provar contra a Sefin real, com certificado de teste.
 8. ✅ `POST /v1/issuances`: emitir, consultar, baixar o XML e cancelar. Falta provar contra a Sefin real, com certificado de teste.
 9. Webhooks HMAC + feed `/v1/events`.
-10. Especificação OpenAPI do `/v1`.
+10. ✅ Especificação OpenAPI do `/v1`, com página de documentação em Scalar.
 
 **Pronto quando:** uma nota é emitida, consultada e cancelada em homologação ponta a ponta, com eventos entregues e testes automatizados cobrindo domínio, idempotência e falhas de rede.
 

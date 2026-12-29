@@ -1,0 +1,2036 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "kubo_nfse",
+    "version": "1",
+    "description": "API para emitir NFS-e no **padrão nacional**. Você envia JSON; o serviço monta, assina e envia a nota à Sefin Nacional.\n\n## Do zero à primeira nota\n1. **Crie um cliente** com a chave do administrador e guarde a chave de API da resposta.\n2. **Cadastre o contribuinte**, a empresa que emite.\n3. **Envie o certificado A1** e consulte até ficar `active`.\n4. **Emita** com `Kubo-Environment: homologation` e consulte até `authorized`.\n5. **Baixe o XML**.\n\n## Duas chaves\nAs duas vão em `Authorization: Bearer <chave>`, e uma não abre as rotas da outra.\n\n| Chave | Uso |\n|---|---|\n| Administrador | criar, trocar e bloquear clientes. Fica em `.env.api`, como `ADMIN_API_KEY` |\n| Cliente | contribuintes, certificados e emissões |\n\n## Repetir sem duplicar\nEnvie uma `Idempotency-Key` por nota. Repetir o mesmo pedido com a mesma chave devolve a mesma emissão. A mesma chave com outro pedido é recusada com `409`.\n\n## Erros\nTodo erro tem o mesmo formato. Trate pelo `code`; o texto de `message` pode mudar.\n\n```json\n{\"error\": {\"code\": \"invalid_input\", \"message\": \"Há campos inválidos.\", \"details\": {\"document\": [\"CPF ou CNPJ inválido\"]}}}\n```\n",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Este servidor"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Clientes de API",
+      "description": "Os sistemas que usam a API. Exige a chave do administrador."
+    },
+    {
+      "name": "Contribuintes",
+      "description": "As empresas ou pessoas que emitem."
+    },
+    {
+      "name": "Certificados",
+      "description": "Certificados A1 dos contribuintes."
+    },
+    {
+      "name": "Emissões",
+      "description": "Emissão, consulta e cancelamento de notas."
+    },
+    {
+      "name": "Serviço"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Serviço"
+        ],
+        "operationId": "getHealth",
+        "summary": "Consultar a saúde da API",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "A API e o banco respondem.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "O banco não responde.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/clients": {
+      "post": {
+        "tags": [
+          "Clientes de API"
+        ],
+        "operationId": "createClient",
+        "summary": "Criar um cliente",
+        "description": "A chave de API aparece só nesta resposta; depois, guardamos apenas o hash.",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientInput"
+              },
+              "example": {
+                "name": "Kubo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cliente criado. Guarde a chave.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Clientes de API"
+        ],
+        "operationId": "listClients",
+        "summary": "Listar os clientes",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Todos os clientes, sem as chaves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          }
+        }
+      }
+    },
+    "/v1/clients/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ClientId"
+        }
+      ],
+      "delete": {
+        "tags": [
+          "Clientes de API"
+        ],
+        "operationId": "disableClient",
+        "summary": "Bloquear um cliente",
+        "description": "O acesso para na hora. Os dados são mantidos.",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cliente bloqueado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/clients/{id}/rotate-key": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ClientId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Clientes de API"
+        ],
+        "operationId": "rotateClientKey",
+        "summary": "Trocar a chave de um cliente",
+        "description": "A chave anterior deixa de valer na hora.",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chave nova.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/taxpayers": {
+      "post": {
+        "tags": [
+          "Contribuintes"
+        ],
+        "operationId": "createTaxpayer",
+        "summary": "Cadastrar um contribuinte",
+        "description": "A empresa ou pessoa que emite as notas. O mesmo cadastro serve à homologação e à produção.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxpayerInput"
+              },
+              "example": {
+                "document": "11222333000181",
+                "legal_name": "Minha Empresa Ltda",
+                "municipality_code": "3550308",
+                "simples_nacional": "not_opted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Contribuinte cadastrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/taxpayers/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TaxpayerId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Contribuintes"
+        ],
+        "operationId": "getTaxpayer",
+        "summary": "Consultar um contribuinte",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contribuinte.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taxpayer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Contribuintes"
+        ],
+        "operationId": "updateTaxpayer",
+        "summary": "Alterar um contribuinte",
+        "description": "Muda só os campos enviados. O documento não muda.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxpayerChanges"
+              },
+              "example": {
+                "simples_nacional": "me_epp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Alterado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/taxpayers/{id}/certificates": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TaxpayerId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Certificados"
+        ],
+        "operationId": "submitCertificate",
+        "summary": "Enviar um certificado A1",
+        "description": "O certificado é cifrado ao chegar e nunca é devolvido. Consulte até `active` ou `rejected`. Um certificado novo só substitui o anterior depois de aprovado.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateInput"
+              },
+              "example": {
+                "pfx": "MIIKPAIBAzCC",
+                "password": "senha-do-arquivo",
+                "can_query": true,
+                "can_sign": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Recebido; o worker vai conferir.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateSubmitted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/taxpayers/{id}/certificates/{certificate_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TaxpayerId"
+        },
+        {
+          "$ref": "#/components/parameters/CertificateId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Certificados"
+        ],
+        "operationId": "getCertificate",
+        "summary": "Consultar um certificado",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Situação e dados públicos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Certificate"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Certificados"
+        ],
+        "operationId": "revokeCertificate",
+        "summary": "Revogar um certificado",
+        "description": "Vale na hora e apaga o conteúdo guardado. Repetir não é erro.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Certificado revogado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Certificate"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/issuances": {
+      "post": {
+        "tags": [
+          "Emissões"
+        ],
+        "operationId": "createIssuance",
+        "summary": "Emitir uma nota",
+        "description": "A resposta é imediata, e a emissão continua no worker. Consulte até uma situação final.\n\n**Com `Kubo-Environment: production`, a nota tem valor fiscal.**",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Environment"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuanceInput"
+              },
+              "example": {
+                "taxpayer_id": "3f0c1b9e-7d0e-4c43-9a55-0d1f6c1a2b3c",
+                "competence_date": "2026-12-29",
+                "service": {
+                  "national_tax_code": "010101",
+                  "description": "Desenvolvimento de software",
+                  "municipality_code": "3550308"
+                },
+                "amounts": {
+                  "service": 1500.5
+                },
+                "iss": {
+                  "taxation": "taxable"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Pedido aceito. Também é a resposta de um pedido repetido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issuance"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/issuances/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IssuanceId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Emissões"
+        ],
+        "operationId": "getIssuance",
+        "summary": "Consultar uma emissão",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Situação atual.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issuance"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/issuances/{id}/xml": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IssuanceId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Emissões"
+        ],
+        "operationId": "getIssuanceXml",
+        "summary": "Baixar o XML da nota",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "NFS-e autorizada.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/issuances/{id}/cancel": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IssuanceId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Emissões"
+        ],
+        "operationId": "cancelIssuance",
+        "summary": "Cancelar uma nota",
+        "description": "Só uma nota `authorized` pode ser cancelada, no ambiente em que foi emitida. O prazo depende do município. Se a Sefin recusar, a emissão volta a `authorized`, com o motivo em `cancellation`.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancellationInput"
+              },
+              "example": {
+                "reason": "issuance_error",
+                "description": "Valor informado errado"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Pedido aceito, ou a situação de um pedido já feito.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issuance"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/issuances/{id}/cancellation/xml": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IssuanceId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Emissões"
+        ],
+        "operationId": "getCancellationXml",
+        "summary": "Baixar o XML do cancelamento",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evento de cancelamento registrado.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "clientKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Chave de API do cliente."
+      },
+      "adminKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Chave do administrador (`ADMIN_API_KEY`)."
+      }
+    },
+    "parameters": {
+      "ClientId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Identificador do cliente.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "TaxpayerId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Identificador do contribuinte.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "CertificateId": {
+        "name": "certificate_id",
+        "in": "path",
+        "required": true,
+        "description": "Identificador do certificado.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "IssuanceId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Identificador da emissão.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Environment": {
+        "name": "Kubo-Environment",
+        "in": "header",
+        "required": true,
+        "description": "Homologação (produção restrita) ou produção. Não há padrão.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "homologation",
+            "production"
+          ]
+        },
+        "example": "homologation"
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "Única por nota, como o número do pedido no seu sistema. Até 200 caracteres, sem espaços.",
+        "schema": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "example": "pedido-1"
+      }
+    },
+    "responses": {
+      "E400": {
+        "description": "Pedido malformado: JSON inválido ou cabeçalho ausente.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E401": {
+        "description": "Chave ausente ou inválida.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E404": {
+        "description": "Não encontrado, ou pertence a outro cliente.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E409": {
+        "description": "Conflito com a situação atual; veja `code`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E413": {
+        "description": "O corpo passa de 1 MB.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E415": {
+        "description": "Envie o corpo como `application/json`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "E422": {
+        "description": "Há campos inválidos; veja `details`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Código estável, para o seu sistema tratar.",
+                "examples": [
+                  "invalid_input"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Explicação para uma pessoa."
+              },
+              "details": {
+                "type": [
+                  "object",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Problemas de cada campo, com a mesma estrutura do pedido. É uma lista quando o problema é do pedido inteiro.",
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Id": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador.",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Situação da API e do banco.",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ClientInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do sistema que vai usar a API.",
+            "maxLength": 200,
+            "examples": [
+              "Kubo"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "ClientKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador do cliente.",
+            "format": "uuid"
+          },
+          "api_key": {
+            "type": "string",
+            "description": "Chave de API. **Aparece só nesta resposta.**"
+          }
+        },
+        "required": [
+          "id",
+          "api_key"
+        ],
+        "additionalProperties": false
+      },
+      "ClientList": {
+        "type": "object",
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Identificador do cliente.",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Nome."
+                },
+                "created_at": {
+                  "type": "string",
+                  "description": "Criação.",
+                  "format": "date-time"
+                },
+                "disabled_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Bloqueio, se houver.",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "created_at",
+                "disabled_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "additionalProperties": false
+      },
+      "TaxpayerInput": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "CPF ou CNPJ, com ou sem pontuação. Aceita o CNPJ alfanumérico.",
+            "examples": [
+              "11222333000181"
+            ]
+          },
+          "legal_name": {
+            "type": "string",
+            "description": "Razão social ou nome.",
+            "maxLength": 300,
+            "examples": [
+              "Minha Empresa Ltda"
+            ]
+          },
+          "municipality_code": {
+            "type": "string",
+            "description": "Código IBGE do município, com 7 dígitos.",
+            "pattern": "^[0-9]{7}$",
+            "examples": [
+              "3550308"
+            ]
+          },
+          "municipal_registration": {
+            "type": "string",
+            "description": "Inscrição municipal.",
+            "maxLength": 15
+          },
+          "simples_nacional": {
+            "type": "string",
+            "description": "Situação no Simples Nacional: não optante, MEI ou ME/EPP.",
+            "enum": [
+              "not_opted",
+              "mei",
+              "me_epp"
+            ]
+          },
+          "special_tax_regime": {
+            "type": "string",
+            "description": "Regime especial de tributação do ISS. O padrão é `none`.",
+            "enum": [
+              "none",
+              "cooperative",
+              "estimate",
+              "municipal_microenterprise",
+              "notary",
+              "self_employed",
+              "professional_partnership",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "legal_name",
+          "municipality_code",
+          "simples_nacional"
+        ],
+        "additionalProperties": false
+      },
+      "TaxpayerChanges": {
+        "type": "object",
+        "properties": {
+          "legal_name": {
+            "type": "string",
+            "description": "Razão social ou nome.",
+            "maxLength": 300
+          },
+          "municipality_code": {
+            "type": "string",
+            "description": "Código IBGE do município, com 7 dígitos.",
+            "pattern": "^[0-9]{7}$",
+            "examples": [
+              "3550308"
+            ]
+          },
+          "municipal_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Inscrição municipal. `null` remove.",
+            "maxLength": 15
+          },
+          "simples_nacional": {
+            "type": "string",
+            "description": "Situação no Simples Nacional: não optante, MEI ou ME/EPP.",
+            "enum": [
+              "not_opted",
+              "mei",
+              "me_epp"
+            ]
+          },
+          "special_tax_regime": {
+            "type": "string",
+            "description": "Regime especial de tributação do ISS. O padrão é `none`.",
+            "enum": [
+              "none",
+              "cooperative",
+              "estimate",
+              "municipal_microenterprise",
+              "notary",
+              "self_employed",
+              "professional_partnership",
+              "other"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "Taxpayer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador do contribuinte.",
+            "format": "uuid"
+          },
+          "document": {
+            "type": "string",
+            "description": "CPF ou CNPJ, sem pontuação."
+          },
+          "document_type": {
+            "type": "string",
+            "description": "Tipo do documento.",
+            "enum": [
+              "cpf",
+              "cnpj"
+            ]
+          },
+          "legal_name": {
+            "type": "string",
+            "description": "Razão social ou nome."
+          },
+          "municipality_code": {
+            "type": "string",
+            "description": "Código IBGE do município, com 7 dígitos.",
+            "pattern": "^[0-9]{7}$",
+            "examples": [
+              "3550308"
+            ]
+          },
+          "municipal_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Inscrição municipal."
+          },
+          "simples_nacional": {
+            "type": "string",
+            "description": "Situação no Simples Nacional: não optante, MEI ou ME/EPP.",
+            "enum": [
+              "not_opted",
+              "mei",
+              "me_epp"
+            ]
+          },
+          "special_tax_regime": {
+            "type": "string",
+            "description": "Regime especial de tributação do ISS. O padrão é `none`.",
+            "enum": [
+              "none",
+              "cooperative",
+              "estimate",
+              "municipal_microenterprise",
+              "notary",
+              "self_employed",
+              "professional_partnership",
+              "other"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Cadastro.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "document",
+          "document_type",
+          "legal_name",
+          "municipality_code",
+          "municipal_registration",
+          "simples_nacional",
+          "special_tax_regime",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "CertificateInput": {
+        "type": "object",
+        "properties": {
+          "pfx": {
+            "type": "string",
+            "description": "Arquivo `.pfx` ou `.p12`, em base64. Até 75 KB.",
+            "contentEncoding": "base64",
+            "maxLength": 100000
+          },
+          "password": {
+            "type": "string",
+            "description": "Senha do arquivo.",
+            "format": "password",
+            "maxLength": 200
+          },
+          "can_query": {
+            "type": "boolean",
+            "description": "Autoriza consultar e capturar notas."
+          },
+          "can_sign": {
+            "type": "boolean",
+            "description": "Autoriza assinar e emitir notas. Ao menos uma das duas autorizações precisa ser `true`."
+          }
+        },
+        "required": [
+          "pfx",
+          "password",
+          "can_query",
+          "can_sign"
+        ],
+        "additionalProperties": false
+      },
+      "CertificateSubmitted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador do certificado.",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "O worker ainda vai conferir.",
+            "enum": [
+              "pending"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "Certificate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador do certificado.",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação.",
+            "enum": [
+              "pending",
+              "active",
+              "rejected",
+              "revoked"
+            ]
+          },
+          "rejection_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Motivo da recusa, como `different_holder`, `expired` ou `wrong_password`."
+          },
+          "can_query": {
+            "type": "boolean",
+            "description": "Pode consultar."
+          },
+          "can_sign": {
+            "type": "boolean",
+            "description": "Pode assinar."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Titular."
+          },
+          "serial_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Número de série."
+          },
+          "not_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Início da validade.",
+            "format": "date-time"
+          },
+          "not_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Fim da validade.",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Envio.",
+            "format": "date-time"
+          },
+          "activated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ativação.",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Revogação.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "rejection_reason",
+          "can_query",
+          "can_sign",
+          "subject",
+          "serial_number",
+          "not_before",
+          "not_after",
+          "created_at",
+          "activated_at",
+          "revoked_at"
+        ],
+        "additionalProperties": false
+      },
+      "Address": {
+        "type": "object",
+        "properties": {
+          "municipality_code": {
+            "type": "string",
+            "description": "Código IBGE do município, com 7 dígitos.",
+            "pattern": "^[0-9]{7}$",
+            "examples": [
+              "3550308"
+            ]
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "CEP, com 8 dígitos.",
+            "pattern": "^[0-9]{8}$"
+          },
+          "street": {
+            "type": "string",
+            "description": "Logradouro.",
+            "maxLength": 255
+          },
+          "number": {
+            "type": "string",
+            "description": "Número.",
+            "maxLength": 60
+          },
+          "complement": {
+            "type": "string",
+            "description": "Complemento.",
+            "maxLength": 156
+          },
+          "district": {
+            "type": "string",
+            "description": "Bairro.",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "municipality_code",
+          "postal_code",
+          "street",
+          "number",
+          "district"
+        ],
+        "additionalProperties": false
+      },
+      "Customer": {
+        "type": "object",
+        "description": "Tomador do serviço.",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "CPF ou CNPJ, com ou sem pontuação. Aceita o CNPJ alfanumérico.",
+            "examples": [
+              "11222333000181"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome ou razão social.",
+            "maxLength": 300
+          },
+          "municipal_registration": {
+            "type": "string",
+            "description": "Inscrição municipal.",
+            "maxLength": 15
+          },
+          "address": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Só dígitos.",
+            "pattern": "^[0-9]{6,20}$"
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "document",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "TaxesBySphereAmount": {
+        "type": "object",
+        "properties": {
+          "federal": {
+            "type": "number",
+            "description": "Federais.",
+            "minimum": 0,
+            "maximum": 9999999999999.99,
+            "multipleOf": 0.01
+          },
+          "state": {
+            "type": "number",
+            "description": "Estaduais.",
+            "minimum": 0,
+            "maximum": 9999999999999.99,
+            "multipleOf": 0.01
+          },
+          "municipal": {
+            "type": "number",
+            "description": "Municipais.",
+            "minimum": 0,
+            "maximum": 9999999999999.99,
+            "multipleOf": 0.01
+          }
+        },
+        "required": [
+          "federal",
+          "state",
+          "municipal"
+        ],
+        "additionalProperties": false
+      },
+      "TaxesBySpherePercentage": {
+        "type": "object",
+        "properties": {
+          "federal": {
+            "type": "number",
+            "description": "Federais.",
+            "minimum": 0,
+            "maximum": 99.99,
+            "multipleOf": 0.01
+          },
+          "state": {
+            "type": "number",
+            "description": "Estaduais.",
+            "minimum": 0,
+            "maximum": 99.99,
+            "multipleOf": 0.01
+          },
+          "municipal": {
+            "type": "number",
+            "description": "Municipais.",
+            "minimum": 0,
+            "maximum": 99.99,
+            "multipleOf": 0.01
+          }
+        },
+        "required": [
+          "federal",
+          "state",
+          "municipal"
+        ],
+        "additionalProperties": false
+      },
+      "IssuanceInput": {
+        "type": "object",
+        "properties": {
+          "taxpayer_id": {
+            "type": "string",
+            "description": "Contribuinte que emite.",
+            "format": "uuid"
+          },
+          "series": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 89999,
+            "description": "Série da DPS. O padrão é 1. Se a empresa já emite por outro sistema, use uma série que ele não use."
+          },
+          "competence_date": {
+            "type": "string",
+            "description": "Data em que o serviço foi prestado.",
+            "format": "date"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/Customer"
+          },
+          "service": {
+            "type": "object",
+            "properties": {
+              "national_tax_code": {
+                "type": "string",
+                "description": "Código de tributação nacional, com 6 dígitos.",
+                "pattern": "^[0-9]{6}$"
+              },
+              "municipal_tax_code": {
+                "type": "string",
+                "description": "Código de tributação municipal, com 3 dígitos.",
+                "pattern": "^[0-9]{3}$"
+              },
+              "nbs_code": {
+                "type": "string",
+                "description": "Código NBS, com 9 dígitos.",
+                "pattern": "^[0-9]{9}$"
+              },
+              "description": {
+                "type": "string",
+                "description": "Descrição do serviço.",
+                "maxLength": 2000
+              },
+              "municipality_code": {
+                "type": "string",
+                "description": "Município onde o serviço foi prestado (IBGE).",
+                "pattern": "^[0-9]{7}$",
+                "examples": [
+                  "3550308"
+                ]
+              }
+            },
+            "required": [
+              "national_tax_code",
+              "description",
+              "municipality_code"
+            ],
+            "additionalProperties": false
+          },
+          "amounts": {
+            "type": "object",
+            "description": "Os descontos não podem passar do valor do serviço.",
+            "properties": {
+              "service": {
+                "type": "number",
+                "description": "Valor do serviço, em reais.",
+                "minimum": 0.01,
+                "maximum": 9999999999999.99,
+                "multipleOf": 0.01
+              },
+              "unconditional_discount": {
+                "type": "number",
+                "description": "Desconto incondicionado.",
+                "minimum": 0.01,
+                "maximum": 9999999999999.99,
+                "multipleOf": 0.01
+              },
+              "conditional_discount": {
+                "type": "number",
+                "description": "Desconto condicionado.",
+                "minimum": 0.01,
+                "maximum": 9999999999999.99,
+                "multipleOf": 0.01
+              }
+            },
+            "required": [
+              "service"
+            ],
+            "additionalProperties": false
+          },
+          "iss": {
+            "type": "object",
+            "properties": {
+              "taxation": {
+                "type": "string",
+                "description": "Tributável, imune ou fora da incidência.",
+                "enum": [
+                  "taxable",
+                  "immune",
+                  "not_subject"
+                ]
+              },
+              "immunity": {
+                "type": "string",
+                "description": "Tipo de imunidade. Obrigatório quando `taxation` é `immune`.",
+                "enum": [
+                  "public_entities",
+                  "religious",
+                  "nonprofit",
+                  "books",
+                  "music"
+                ]
+              },
+              "withheld_by": {
+                "type": "string",
+                "description": "Quem retém o ISS, se houver retenção. Exige `customer`.",
+                "enum": [
+                  "customer"
+                ]
+              },
+              "rate": {
+                "type": "number",
+                "description": "Alíquota, em %.",
+                "minimum": 0,
+                "maximum": 5,
+                "multipleOf": 0.01
+              }
+            },
+            "required": [
+              "taxation"
+            ],
+            "additionalProperties": false
+          },
+          "simples_apuration": {
+            "type": "string",
+            "description": "Como a ME/EPP do Simples apura os tributos. Obrigatório para `me_epp`; não use nos demais casos.",
+            "enum": [
+              "all_in_simples",
+              "iss_outside",
+              "all_outside"
+            ]
+          },
+          "withholdings": {
+            "type": "object",
+            "description": "Retenções federais.",
+            "properties": {
+              "social_security": {
+                "type": "number",
+                "description": "Contribuição previdenciária retida.",
+                "minimum": 0.01,
+                "maximum": 9999999999999.99,
+                "multipleOf": 0.01
+              },
+              "income_tax": {
+                "type": "number",
+                "description": "Imposto de renda retido.",
+                "minimum": 0.01,
+                "maximum": 9999999999999.99,
+                "multipleOf": 0.01
+              }
+            },
+            "additionalProperties": false
+          },
+          "approximate_taxes": {
+            "type": "object",
+            "description": "Tributos aproximados. Informe só um dos três.",
+            "properties": {
+              "amounts": {
+                "$ref": "#/components/schemas/TaxesBySphereAmount"
+              },
+              "percentages": {
+                "$ref": "#/components/schemas/TaxesBySpherePercentage"
+              },
+              "simples_percentage": {
+                "type": "number",
+                "description": "Percentual do Simples Nacional.",
+                "minimum": 0,
+                "maximum": 99.99,
+                "multipleOf": 0.01
+              }
+            },
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 1
+          },
+          "ibs_cbs": {
+            "type": "object",
+            "description": "IBS e CBS da reforma tributária.",
+            "properties": {
+              "tax_situation": {
+                "type": "string",
+                "description": "Situação tributária (CST), com 3 dígitos.",
+                "pattern": "^[0-9]{3}$"
+              },
+              "tax_classification": {
+                "type": "string",
+                "description": "Classificação tributária, com 6 dígitos. Começa com a situação tributária.",
+                "pattern": "^[0-9]{6}$"
+              },
+              "operation_code": {
+                "type": "string",
+                "description": "Código da operação, com 6 dígitos.",
+                "pattern": "^[0-9]{6}$"
+              },
+              "personal_use": {
+                "type": "boolean",
+                "description": "Uso ou consumo pessoal."
+              }
+            },
+            "required": [
+              "tax_situation",
+              "tax_classification"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "taxpayer_id",
+          "competence_date",
+          "service",
+          "amounts",
+          "iss"
+        ],
+        "additionalProperties": false
+      },
+      "CancellationInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Erro na emissão, serviço não prestado ou outro.",
+            "enum": [
+              "issuance_error",
+              "service_not_provided",
+              "other"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "Explicação do motivo.",
+            "minLength": 15,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "reason",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "Cancellation": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Situação do pedido.",
+            "enum": [
+              "requested",
+              "registered",
+              "rejected",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Motivo."
+          },
+          "description": {
+            "type": "string",
+            "description": "Explicação."
+          },
+          "rejection": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Motivos informados pela Sefin.",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Por que o pedido não foi enviado."
+          },
+          "requested_at": {
+            "type": "string",
+            "description": "Pedido.",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Conclusão.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "description",
+          "rejection",
+          "failure_reason",
+          "requested_at",
+          "finished_at"
+        ],
+        "additionalProperties": false
+      },
+      "Issuance": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador da emissão.",
+            "format": "uuid"
+          },
+          "taxpayer_id": {
+            "type": "string",
+            "description": "Contribuinte.",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "description": "Ambiente.",
+            "enum": [
+              "homologation",
+              "production"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação da emissão. `authorized`, `rejected`, `failed` e `canceled` são finais; de `authorized`, só um cancelamento muda.",
+            "enum": [
+              "received",
+              "signed",
+              "sent",
+              "retrying",
+              "authorized",
+              "rejected",
+              "failed",
+              "cancel-requested",
+              "canceled",
+              "substituted"
+            ]
+          },
+          "series": {
+            "type": "integer",
+            "description": "Série da DPS."
+          },
+          "number": {
+            "type": "integer",
+            "description": "Número da DPS."
+          },
+          "dps_id": {
+            "type": "string",
+            "description": "Identificador da DPS na Sefin."
+          },
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chave de acesso da nota, com 50 posições."
+          },
+          "nfse_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Número da nota."
+          },
+          "rejection": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Motivos informados pela Sefin.",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Por que não foi emitida."
+          },
+          "issued_at": {
+            "type": "string",
+            "description": "Data e hora da emissão.",
+            "format": "date-time"
+          },
+          "authorized_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Autorização.",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Pedido.",
+            "format": "date-time"
+          },
+          "cancellation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cancellation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Último pedido de cancelamento."
+          }
+        },
+        "required": [
+          "id",
+          "taxpayer_id",
+          "environment",
+          "status",
+          "series",
+          "number",
+          "dps_id",
+          "access_key",
+          "nfse_number",
+          "rejection",
+          "failure_reason",
+          "issued_at",
+          "authorized_at",
+          "created_at",
+          "cancellation"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

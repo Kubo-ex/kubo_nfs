@@ -2,7 +2,7 @@
 
 Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Todo o uso é pela API REST. Já aceita os grupos de IBS/CBS da reforma tributária.
 
-**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
+**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Documentação da API](#documentação-da-api) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
 
 ## Situação
 
@@ -12,6 +12,7 @@ Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSO
 |---|---|
 | Cadastro de contribuintes e custódia do certificado A1 | ✅ |
 | Emitir, consultar, baixar o XML e cancelar | ✅ com a Sefin simulada |
+| Documentação interativa da API | ✅ |
 | Webhooks e feed de eventos | a fazer |
 | Captura das notas de serviços tomados | a fazer |
 | Substituição e DANFSe (PDF) | a fazer |
@@ -294,6 +295,14 @@ curl -s http://127.0.0.1:8080/v1/issuances/$ISSUANCE_ID/cancel \
 
 Para parar tudo, use `Ctrl+C` nos dois processos e `make down`. Os dados são mantidos.
 
+## Documentação da API
+
+Com a API rodando, abra <http://127.0.0.1:8080/docs>. A página, feita com [Scalar](https://github.com/scalar/scalar), mostra todas as rotas, campos e erros, e permite testar as requisições. Ela não carrega nem envia nada para fora do serviço.
+
+A especificação OpenAPI fica em `/openapi.json` ([arquivo](resources/docs/openapi.json)) e serve para gerar clientes em outras linguagens. Os testes comparam a especificação com as rotas, as validações e as respostas reais.
+
+> Requisições feitas pela página são reais: uma emissão em `production` tem valor fiscal.
+
 ## Se algo der errado
 
 | Sintoma | O que fazer |
@@ -318,6 +327,7 @@ As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/c
 | Rota | Uso |
 |---|---|
 | `GET /health` | situação da API e do banco |
+| `GET /docs`, `GET /openapi.json` | documentação |
 | `POST`, `GET /v1/clients` | criar e listar clientes |
 | `POST /v1/clients/{id}/rotate-key` | trocar a chave |
 | `DELETE /v1/clients/{id}` | bloquear |
@@ -331,7 +341,7 @@ As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/c
 | `POST /v1/issuances/{id}/cancel` | cancelar |
 | `GET /v1/issuances/{id}/cancellation/xml` | XML do evento de cancelamento |
 
-A mesma instalação atende homologação e produção; quem escolhe é cada emissão ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)). Os campos aceitos na emissão estão em [`request.clj`](src/kubo_nfse/modules/issuance/domain/request.clj), e as regras em [regras da DPS](docs/specs/regras-da-dps.md).
+A mesma instalação atende homologação e produção; quem escolhe é cada emissão ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)). Os campos de cada rota estão em `/docs`, e as regras fiscais em [regras da DPS](docs/specs/regras-da-dps.md).
 
 ### Configuração
 

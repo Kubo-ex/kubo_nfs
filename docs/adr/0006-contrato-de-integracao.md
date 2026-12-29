@@ -25,7 +25,7 @@ Recursos iniciais:
 - Retry com espera exponencial por até 24 h; o cliente deve tratar eventos de forma idempotente pelo `Kubo-Event-Id`.
 - **Feed `/v1/events`** com cursor para recuperar qualquer evento perdido.
 
-**Versionamento:** campos novos podem ser adicionados em `/v1`; remover ou mudar significado exige `/v2`. Especificação em OpenAPI dentro do repositório.
+**Versionamento:** campos novos podem ser adicionados em `/v1`; remover ou mudar significado exige `/v2`. Especificação em OpenAPI dentro do repositório, mostrada em `/docs` com Scalar (2026-12-29).
 
 ## Consequências
 - ➕ Qualquer integrador consegue usar com HTTP e um verificador de HMAC.

@@ -9,6 +9,7 @@
    [kubo-nfse.modules.api-clients.routes :as api-clients-routes]
    [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
    [kubo-nfse.modules.certificates.routes :as certificates-routes]
+   [kubo-nfse.modules.documentation.routes :as documentation-routes]
    [kubo-nfse.modules.issuance.jobs :as issuance-jobs]
    [kubo-nfse.modules.issuance.routes :as issuance-routes]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
@@ -74,6 +75,7 @@
   não abre as rotas da outra. A autenticação vem antes da leitura do corpo."
   [deps]
   [(monitoring-routes/routes deps)
+   (documentation-routes/routes)
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate-admin/execute deps {:api-key %})]]}]
          (api-clients-routes/routes deps))
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate/execute deps {:api-key %})]

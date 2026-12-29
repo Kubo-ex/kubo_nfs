@@ -9,6 +9,7 @@
    [kubo-nfse.support.custody :as custody]
    [kubo-nfse.support.database :as database :refer [*ds*]]
    [kubo-nfse.support.issuer :as issuer]
+   [kubo-nfse.support.openapi :as openapi]
    [kubo-nfse.support.pfx :as pfx]
    [kubo-nfse.support.wait :as wait]
    [kubo-nfse.system :as system])
@@ -44,6 +45,8 @@
                                   (HttpRequest$BodyPublishers/ofString (json/write-str body))
                                   (HttpRequest$BodyPublishers/noBody))))
                (HttpResponse$BodyHandlers/ofString))]
+    (is (empty? (openapi/response-problems method path (.statusCode response) (json/read-str (.body response))))
+        "a resposta segue a documentação")
     {:status  (.statusCode response)
      :headers (into {} (.map (.headers response)))
      :body    (json/read-str (.body response) :key-fn keyword)}))
@@ -98,6 +101,18 @@
                              (request "DELETE" (str "/v1/clients/" (get-in created [:body :id])) key nil)]))))
       (is (= 401 (:status (request "POST" "/v1/taxpayers" admin-key taxpayer))))
       (is (= 1 (count (query/run! *ds* {:select [:*] :from :api-clients})))))))
+
+(deftest documentation
+  (let [fetch (fn [path]
+                (let [response ^HttpResponse (.send (HttpClient/newHttpClient)
+                                                    (.build (HttpRequest/newBuilder (URI. (str *base-url* path))))
+                                                    (HttpResponse$BodyHandlers/ofString))]
+                  [(.statusCode response) (.orElse (.firstValue (.headers response) "content-type") nil)
+                   (.orElse (.firstValue (.headers response) "content-security-policy") "") (.body response)]))]
+    (is (= [200 "text/html;charset=utf-8"] (take 2 (fetch "/docs"))))
+    (is (= [200 "text/javascript; charset=utf-8"] (take 2 (fetch "/docs/scalar-1.89.0.js"))))
+    (is (str/includes? (nth (fetch "/docs") 2) "connect-src 'self'"))
+    (is (= "3.1.0" (get (json/read-str (last (fetch "/openapi.json"))) "openapi")))))
 
 (deftest register-and-read-taxpayer
   (let [{:keys [api-key]} (create-client!)
@@ -205,6 +220,7 @@
         response ^HttpResponse (.send (HttpClient/newHttpClient)
                                       (.build (.POST builder (HttpRequest$BodyPublishers/ofString (json/write-str body))))
                                       (HttpResponse$BodyHandlers/ofString))]
+    (is (empty? (openapi/response-problems "POST" "/v1/issuances" (.statusCode response) (json/read-str (.body response)))))
     {:status (.statusCode response) :body (json/read-str (.body response) :key-fn keyword)}))
 
 (deftest issuances

@@ -13,21 +13,14 @@ Motor open source de NFS-e no **padrão nacional** (Sefin Nacional / Ambiente de
 Requer JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure) e Docker (só para o PostgreSQL local).
 
 ```bash
-docker compose up -d --wait
-export DB_PASSWORD=kubo_nfse_dev   # senha só do banco local
-clojure -M:run migrate
-clojure -M:run create-client "Kubo"   # mostra a chave uma única vez
-clojure -M:run api                 # http://127.0.0.1:8080/health
-clojure -M:run worker
+make up                    # PostgreSQL local
+make migrate
+make client NAME="Kubo"    # mostra a chave de API uma única vez
+make api                   # http://127.0.0.1:8080/health
+make worker                # em outro terminal
 ```
 
-| Comando | O que faz |
-|---|---|
-| `clojure -M:test:unit` | Testes sem banco |
-| `clojure -M:test:integration` | Testes com PostgreSQL, em bancos descartáveis |
-| `clojure -M:lint` | clj-kondo |
-| `clojure -M:fmt check src test build.clj` | Formatação (`fix` para corrigir) |
-| `clojure -T:build uber` | Gera `target/kubo_nfse.jar` |
+`make` lista todos os comandos. Antes de abrir um PR, rode `make -j4 check`.
 
 As variáveis de ambiente estão em [`resources/config.edn`](resources/config.edn).
 

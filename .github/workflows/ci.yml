@@ -37,8 +37,8 @@ jobs:
             ~/.m2/repository
             ~/.gitlibs
           key: deps-${{ hashFiles('deps.edn') }}
-      - run: clojure -M:lint
-      - run: clojure -M:fmt check src test build.clj
-      - run: clojure -M:test:unit
-      - run: clojure -M:test:integration
-      - run: clojure -T:build uber
+      - run: make lint
+      - run: make fmt-check
+      - run: make test-unit
+      - run: make test-integration
+      - run: make build

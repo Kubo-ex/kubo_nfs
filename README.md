@@ -1,33 +1,313 @@
 # kubo_nfse
 
-Motor open source de NFS-e no **padrão nacional** (Sefin Nacional / Ambiente de Dados Nacional): captura de notas de serviços tomados e emissão de notas de serviços prestados, com suporte aos grupos de IBS/CBS da reforma tributária.
+Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Já aceita os grupos de IBS/CBS da reforma tributária.
 
-> Status: em desenvolvimento. A fundação está pronta; emissão e captura ainda não ([roadmap](docs/roadmap.md)).
+**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
 
-## Escopo
-- Captura de NFS-e pela API de distribuição do Ambiente de Dados Nacional (por NSU).
-- Emissão: DPS no layout nacional, assinatura XML com certificado A1, envio, consulta, cancelamento, substituição e DANFSe.
-- Fora do escopo: webservices próprios de prefeituras fora do padrão nacional.
+## Situação
 
-## Desenvolvimento
-Requer JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure) e Docker (só para o PostgreSQL local).
+> Em desenvolvimento. O ciclo de emissão funciona contra uma Sefin simulada nos testes, mas **ainda não foi provado contra a Sefin real**. Não use em produção.
 
-```bash
-make env                   # cria os env files com chaves novas
-make up                    # PostgreSQL local
-make migrate
-make client NAME="Kubo"    # mostra a chave de API uma única vez
-make api                   # http://127.0.0.1:8080/health
-make worker                # em outro terminal
+| Função | Situação |
+|---|---|
+| Cadastro de contribuintes e custódia do certificado A1 | ✅ |
+| Emitir, consultar, baixar o XML e cancelar | ✅ com a Sefin simulada |
+| Webhooks e feed de eventos | a fazer |
+| Captura das notas de serviços tomados | a fazer |
+| Substituição e DANFSe (PDF) | a fazer |
+
+O plano completo está no [roadmap](docs/roadmap.md). Fora do escopo: sistemas próprios de prefeituras, fora do padrão nacional.
+
+## Mapa do caminho
+
+```mermaid
+mindmap
+  root((Primeira nota))
+    1 Preparar
+      JDK 25 e Clojure
+      Docker
+      curl e jq
+      Certificado A1
+    2 Instalar
+      make env
+      make up
+      make migrate
+    3 Ligar
+      make api
+      make worker
+    4 Cadastrar
+      Cliente de API
+      Contribuinte
+      Certificado
+    5 Emitir
+      Escolher homologação
+      Enviar o pedido
+      Consultar a situação
+      Baixar o XML
+    6 Cancelar
+      Informar o motivo
+      Consultar a situação
 ```
 
-`make` lista todos os comandos. Antes de abrir um PR, rode `make -j4 check`.
+A ordem importa: cada etapa usa o que a anterior criou.
 
-### Homologação ou produção
-A mesma instância atende os dois ambientes. Quem escolhe é cada requisição de emissão ou captura, pelo cabeçalho `Kubo-Environment: homologation` ou `Kubo-Environment: production`, obrigatório nessas rotas ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)).
+```mermaid
+flowchart TD
+  A["Passo 1: instalar<br/>make env, make up, make migrate"] --> B["Passo 2: ligar<br/>make api, make worker"]
+  B --> C["Passo 3: criar o cliente<br/>gera a chave de API"]
+  C --> D["Passo 4: cadastrar a empresa<br/>gera o TAXPAYER_ID"]
+  D --> E["Passo 5: enviar o certificado A1"]
+  E --> F{"Certificado ativo?"}
+  F -- não --> E
+  F -- sim --> G["Passo 6: emitir em homologação<br/>gera o ISSUANCE_ID"]
+  G --> H{"Situação da emissão"}
+  H -- authorized --> I["Passo 7: baixar o XML"]
+  H -- "rejected ou failed" --> J["Corrigir e emitir<br/>com outra Idempotency-Key"]
+  J --> G
+  I --> K["Passo 8: cancelar, se precisar"]
+```
+
+## Arquitetura
+
+São dois processos e um banco. A **API** recebe os pedidos e responde na hora. O **worker** faz o trabalho demorado, e é o único que consegue abrir os certificados.
+
+```mermaid
+flowchart LR
+  C["Seu sistema"] -- "REST /v1" --> A["API<br/>sem a chave dos certificados"]
+  A -- "pedidos e fila" --> P[("PostgreSQL")]
+  P -- "tarefas" --> W["Worker<br/>abre o certificado e assina"]
+  W -- "resultados" --> P
+  W -- "TLS com o certificado A1" --> S["Sefin Nacional"]
+```
+
+### O que acontece em uma emissão
+
+```mermaid
+sequenceDiagram
+  participant C as Seu sistema
+  participant A as API
+  participant P as PostgreSQL
+  participant W as Worker
+  participant S as Sefin
+  C->>A: POST /v1/issuances
+  A->>A: valida o pedido
+  A->>P: reserva o número e agenda
+  A-->>C: 202 com o id
+  P->>W: tarefa
+  W->>W: monta a DPS, confere e assina
+  W->>S: envia
+  S-->>W: nota ou recusa
+  W->>P: grava o resultado e o XML
+  C->>A: GET /v1/issuances/id
+  A-->>C: situação
+```
+
+**DPS** é a declaração que nós enviamos; **NFS-e** é a nota que a Sefin devolve.
+
+### Garantias
+- **Não duplica:** repetir o pedido com a mesma `Idempotency-Key` devolve a mesma emissão. Sem resposta da Sefin, o worker consulta antes de reenviar.
+- **Não dá falso "falhou":** enquanto a nota puder existir, a emissão fica em `retrying` e o worker continua tentando.
+- **Protege o certificado:** ele é guardado cifrado, e a chave mestra fica só no worker.
+
+### Organização do código
+
+| Pasta | Conteúdo |
+|---|---|
+| `src/kubo_nfse/modules/` | um módulo por assunto, cada um com `domain/` (regras), `commands/` (mudam o estado) e `queries/` (só leem) |
+| `src/kubo_nfse/integrations/` | Sefin e cofre de certificados |
+| `src/kubo_nfse/platform/` | banco, fila, HTTP, criptografia e XML |
+| `resources/` | configuração, migrações e leiautes oficiais (XSD) |
+| `docs/` | arquitetura, decisões e especificações |
+
+Detalhes: [arquitetura](docs/architecture.md) · [modelo de dados](docs/data-model.md) · [decisões (ADRs)](docs/adr/README.md) · [especificações da NFS-e](docs/specs/README.md).
+
+## Passo a passo: do zero à primeira nota
+
+### Antes de começar
+- JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure), Docker, `make`, `curl` e `jq`.
+- O **certificado A1** (`.pfx` ou `.p12`) da empresa que vai emitir, e a senha. A matriz serve para as filiais.
+- Um município que emita pelo sistema nacional. Confirme com a prefeitura.
+
+Sem certificado, você consegue ir até o passo 4. O ciclo completo, com certificado fictício e Sefin simulada, roda com `make test`.
+
+> **O worker fala com a Sefin de verdade**, mesmo no seu computador. Com `production`, a nota tem valor fiscal. Este guia usa `homologation`.
+
+### Passo 1: instalar
+
+```bash
+git clone https://github.com/Kubo-ex/kubo_nfs.git
+cd kubo_nfs
+make env        # cria os env files, com chaves novas
+make up         # sobe o PostgreSQL local
+make migrate    # cria as tabelas
+```
+
+**Guarde uma cópia de `.env.worker` em lugar seguro, fora deste computador.** Sem a chave mestra que está nele, os certificados guardados não abrem mais.
+
+### Passo 2: ligar
+
+Deixe cada processo rodando em um terminal:
+
+```bash
+make api
+```
+
+```bash
+make worker
+```
+
+Em um terceiro terminal, na mesma pasta, confira a API. Os próximos passos também são nele:
+
+```bash
+curl http://127.0.0.1:8080/health      # {"status":"ok"}
+```
+
+### Passo 3: criar o cliente de API
+
+O cliente é o sistema que vai chamar a API. A chave aparece **uma única vez**:
+
+```bash
+make client NAME="Meu sistema"
+```
+
+Guarde a chave no terminal. O comando espera você colar e não mostra nada:
+
+```bash
+read -rs API_KEY && export API_KEY
+```
+
+### Passo 4: cadastrar a empresa
+
+Troque os dados pelos da sua empresa:
+
+```bash
+TAXPAYER_ID=$(curl -s http://127.0.0.1:8080/v1/taxpayers \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "document": "11222333000181",
+    "legal_name": "Minha Empresa Ltda",
+    "municipality_code": "3550308",
+    "simples_nacional": "not_opted"
+  }' | tee /dev/stderr | jq -r .id)
+```
+
+| Campo | Valor |
+|---|---|
+| `document` | CNPJ ou CPF, igual ao do certificado |
+| `municipality_code` | código IBGE da cidade, com 7 dígitos |
+| `simples_nacional` | `not_opted` (não optante), `me_epp` ou `mei` |
+| `municipal_registration` | inscrição municipal, se houver |
+| `special_tax_regime` | regime especial de ISS; o padrão é `none` |
+
+### Passo 5: enviar o certificado
+
+```bash
+make certificate TAXPAYER=$TAXPAYER_ID PFX=~/empresa.pfx
+```
+
+O comando pede a senha sem mostrá-la, envia o arquivo e espera o worker conferir. No fim, aparece `Certificado ativo até …`. O certificado fica autorizado a consultar e a assinar.
+
+### Passo 6: emitir em homologação
+
+```bash
+ISSUANCE_ID=$(curl -s http://127.0.0.1:8080/v1/issuances \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Kubo-Environment: homologation" \
+  -H "Idempotency-Key: pedido-1" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "taxpayer_id": "'"$TAXPAYER_ID"'",
+    "competence_date": "'"$(date +%F)"'",
+    "service": {
+      "national_tax_code": "010101",
+      "description": "Desenvolvimento de software",
+      "municipality_code": "3550308"
+    },
+    "amounts": {"service": 1500.50},
+    "iss": {"taxation": "taxable"}
+  }' | tee /dev/stderr | jq -r .id)
+```
+
+- **ME/EPP do Simples:** acrescente `"simples_apuration": "all_in_simples"` ao pedido.
+- **Já emite por outro sistema?** Acrescente `"series"` com um número de 1 a 89999 que ele não use.
+- **`Idempotency-Key`:** use uma por nota, como o número do pedido no seu sistema.
+
+Consulte até a situação ser final:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/issuances/$ISSUANCE_ID \
+  -H "Authorization: Bearer $API_KEY" | jq
+```
+
+| `status` | Significado |
+|---|---|
+| `received`, `signed`, `sent` | em andamento |
+| `retrying` | a Sefin não respondeu com segurança; o worker continua tentando |
+| `authorized` | nota emitida |
+| `rejected` | a Sefin recusou; os motivos estão em `rejection` |
+| `failed` | não foi emitida; o motivo está em `failure_reason` |
+
+### Passo 7: baixar o XML
+
+```bash
+curl -s http://127.0.0.1:8080/v1/issuances/$ISSUANCE_ID/xml \
+  -H "Authorization: Bearer $API_KEY" -o nota.xml
+```
+
+Essa é a sua primeira nota. O arquivo tem dados da empresa: não o coloque no repositório.
+
+### Passo 8: cancelar
+
+Só uma nota `authorized` pode ser cancelada, e o prazo depende do município:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/issuances/$ISSUANCE_ID/cancel \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "issuance_error", "description": "Valor informado errado"}' | jq
+```
+
+`reason` pode ser `issuance_error`, `service_not_provided` ou `other`. A descrição tem de 15 a 255 caracteres. Consulte como no passo 6: a situação passa por `cancel-requested` e termina em `canceled`. Se a Sefin recusar, volta a `authorized`, com o motivo em `cancellation`.
+
+Para parar tudo, use `Ctrl+C` nos dois processos e `make down`. Os dados são mantidos.
+
+## Se algo der errado
+
+| Sintoma | O que fazer |
+|---|---|
+| `falta o arquivo .env` | rode `make env` |
+| `database_unavailable` | rode `make up` |
+| `401` | a chave está errada ou o cliente foi bloqueado; `make client.rotate ID=…` gera outra |
+| `400 invalid_environment` | envie `Kubo-Environment: homologation` ou `production` |
+| `409 no_signing_certificate` | repita o passo 5; o certificado pode ter vencido |
+| `409 idempotency_key_reused` | essa chave já foi usada com outros dados; use outra |
+| `422 invalid_input` | `details` mostra o problema de cada campo |
+| Parado em `received` ou `pending` | o worker não está rodando |
+| Certificado recusado: `different_holder` | o documento do certificado não é o da empresa cadastrada |
+| Emissão `rejected` com `dps_number_taken` | outro sistema já usou esse número; escolha outra `series` |
+
+## Referência
+
+### Rotas
+Todas, menos `/health`, exigem `Authorization: Bearer <chave>`.
+
+| Rota | Uso |
+|---|---|
+| `GET /health` | situação da API e do banco |
+| `POST /v1/taxpayers` | cadastrar contribuinte |
+| `GET`, `PATCH /v1/taxpayers/{id}` | consultar e alterar |
+| `POST /v1/taxpayers/{id}/certificates` | enviar certificado |
+| `GET`, `DELETE /v1/taxpayers/{id}/certificates/{id}` | consultar e revogar |
+| `POST /v1/issuances` | emitir; exige `Kubo-Environment` e `Idempotency-Key` |
+| `GET /v1/issuances/{id}` | consultar |
+| `GET /v1/issuances/{id}/xml` | XML da nota |
+| `POST /v1/issuances/{id}/cancel` | cancelar |
+| `GET /v1/issuances/{id}/cancellation/xml` | XML do evento de cancelamento |
+
+A mesma instalação atende homologação e produção; quem escolhe é cada emissão ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)). Os campos aceitos na emissão estão em [`request.clj`](src/kubo_nfse/modules/issuance/domain/request.clj), e as regras em [regras da DPS](docs/specs/regras-da-dps.md).
 
 ### Configuração
-O Makefile carrega os env files sozinho. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`.
 
 | Arquivo | Conteúdo | Quem recebe |
 |---|---|---|
@@ -35,42 +315,13 @@ O Makefile carrega os env files sozinho. Uma variável já definida no terminal 
 | `.env.api` | chave pública de envio de certificados | só a API |
 | `.env.worker` | chave mestra dos certificados e chave privada de envio | só o worker |
 
-Nenhum deles vai para o repositório. **Guarde uma cópia de `.env.worker` fora do servidor**: sem a chave mestra, os certificados guardados não abrem mais. Todas as variáveis estão em [`resources/config.edn`](resources/config.edn).
+O Makefile carrega os arquivos sozinho, e nenhum vai para o repositório. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`. Todas as opções estão em [`resources/config.edn`](resources/config.edn).
 
-## Emitir uma nota
-O contribuinte precisa estar cadastrado e ter um certificado ativo com `can_sign`.
-
-```bash
-curl http://127.0.0.1:8080/v1/issuances \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Kubo-Environment: homologation" \
-  -H "Idempotency-Key: pedido-123" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "taxpayer_id": "…",
-    "competence_date": "2026-12-29",
-    "service": {"national_tax_code": "010101", "description": "Desenvolvimento de software", "municipality_code": "3550308"},
-    "amounts": {"service": 1500.50},
-    "iss": {"taxation": "taxable"}
-  }'
-```
-
-A resposta é `202`; o resultado sai em `GET /v1/issuances/{id}`, e o XML em `GET /v1/issuances/{id}/xml`. Repetir o pedido com a mesma `Idempotency-Key` não emite outra nota. Se a empresa já emite por outro sistema, envie uma `series` que ele não use.
-
-Para cancelar uma nota autorizada, envie o motivo (`issuance_error`, `service_not_provided` ou `other`) e uma descrição de 15 a 255 caracteres. O pedido vale para o ambiente em que ela foi emitida:
-
-```bash
-curl http://127.0.0.1:8080/v1/issuances/$ID/cancel \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"reason": "issuance_error", "description": "Valor informado errado"}'
-```
-
-**O worker fala com a Sefin de verdade**, também em desenvolvimento: com `production` e um certificado real, a nota tem valor fiscal.
-
-## Regras do repositório
+## Desenvolvimento
+- `make` lista todos os comandos.
+- `make -j4 check` roda lint, formatação e testes. Rode antes de abrir um PR; os testes de integração precisam de `make up`.
+- Mensagens de commit seguem o [`AGENTS.md`](AGENTS.md), para pessoas e agentes de IA.
 - Nenhum segredo, certificado ou XML real de contribuinte no repositório: apenas fixtures anonimizadas.
-- Mensagens de commit seguem o padrão de [`AGENTS.md`](AGENTS.md), para pessoas e agentes de IA.
 
 ## Licença
 [Apache License 2.0](LICENSE).

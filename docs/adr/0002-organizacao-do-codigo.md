@@ -1,6 +1,6 @@
 # ADR-0002: Organização do código — domínio puro, comandos e consultas por arquivo
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0011](0011-modulos-e-cqrs-leve.md)
 - **Data:** 2026-12-17
 
 ## Contexto

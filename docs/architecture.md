@@ -27,34 +27,34 @@ kubo_nfse/
 │   ├── xsd/                 # leiautes oficiais versionados
 │   └── config.edn           # configuração por ambiente (sem segredos)
 ├── src/kubo_nfse/
-│   ├── main.clj             # entrada: `api` ou `worker`
-│   ├── system.clj           # Integrant
-│   ├── domain/              # PURO
-│   │   ├── dps/{build,validate,id}.clj
-│   │   ├── issuance/state.clj
-│   │   └── tax/             # tabelas e regras por vigência
-│   ├── taxpayers/{commands,queries}/
-│   ├── certificates/{commands,queries}/ + vault.clj
-│   ├── issuance/{commands,queries}/
-│   ├── capture/{commands,queries}/
-│   ├── adapters/
-│   │   ├── sefin.clj · adn.clj · mtls.clj · xml_store.clj
-│   │   ├── object_store/{s3,sigv4}.clj   # cliente S3 próprio para o R2
-│   │   └── xml/{sign,xsd,codec}.clj
-│   ├── jobs/{queue,worker,schedule}.clj
-│   ├── outbox/{publish,deliver}.clj
-│   └── http/{routes,auth,api_v1,errors}.clj
-├── test/{domain,integration,fixtures}/
+│   ├── main.clj             # entrada: `api`, `worker` ou `migrate`
+│   ├── system.clj           # Integrant: componentes de cada processo
+│   ├── config.clj           # configuração validada
+│   ├── modules/
+│   │   ├── issuance/        # emissão, cancelamento, substituição
+│   │   ├── taxpayers/       # clientes de API e contribuintes
+│   │   ├── certificates/    # custódia do A1
+│   │   ├── capture/         # captura no ADN
+│   │   ├── events/          # feed e entrega de webhooks
+│   │   └── monitoring/      # /health e sinal de vida do worker
+│   │       └── (cada módulo: domain/ commands/ queries/ db/ routes.clj jobs.clj)
+│   ├── integrations/{sefin,adn,r2}/
+│   └── platform/{db,queue,outbox,http,crypto,xml}/ · scheduler.clj · secret.clj
+├── test/{unit,integration,fixtures}/   # espelham src/
 └── docs/
 ```
 
-Regras: `domain/` não faz I/O (nem lê o relógio); comandos são o único lugar que abre transação; adaptadores não contêm regra de negócio; `http/` só traduz contrato ↔ comandos/consultas.
+Regras, dependências permitidas e o contrato de comandos e consultas: [ADR-0011](adr/0011-modulos-e-cqrs-leve.md). Em resumo: `domain/` é puro; comandos mudam estado e consultas só leem; nenhuma chamada externa com transação aberta; o teste de arquitetura verifica as camadas.
 
 ## Fluxo de emissão
 
-1. `POST /v1/issuances` com `Idempotency-Key` → `issuance/commands/receive.clj`:
-   valida a entrada (malli), reserva o número da DPS (`dps_counters` com lock), grava `issuances` (status `received`), `issuance_events`, `outbox_events` e enfileira `sign_and_send` — **numa transação**. Responde `202` com o id.
-2. Worker `sign_and_send`: decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/dps/build`), valida no XSD, assina (`adapters/xml/sign`), cifra e grava o XML no R2 (`xml_store`), envia à Sefin (gzip+base64 em JSON, mTLS 🟡) → status `sent`.
+1. `POST /v1/issuances` com `Idempotency-Key` → `issuance/commands/request_issuance.clj`:
+   valida a entrada (malli), reserva o número da DPS (`dps_counters` com lock), grava `issuances` (status `received`), `issuance_events`, `outbox_events` e enfileira `send_dps` — **numa transação**. Responde `202` com o id.
+2. Worker, `issuance/commands/send_dps.clj`, em passos separados e sem transação aberta durante chamadas externas:
+   1. decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/build_dps`), valida no XSD, assina (`platform/xml`), cifra e grava o XML no R2 → transação: `signed`;
+   2. transação: `sent` (intenção de envio registrada **antes** da chamada);
+   3. envia à Sefin (gzip+base64 em JSON, mTLS 🟡);
+   4. transação: grava o resultado. Um job que recomeça em `sent` consulta a DPS antes de reenviar.
 3. Resposta da Sefin:
    - autorizada → guarda o XML da NFS-e, `chave_acesso`, `numero_nfse` → `authorized` + evento `issuance.authorized`;
    - rejeitada → `rejected` com códigos e mensagens + `issuance.rejected`;
@@ -72,11 +72,11 @@ received → signed → sent ──► authorized ──► cancel_requested ─
                       └──► retrying ──► sent | failed (final)
 ```
 
-Transições permitidas ficam em `domain/issuance/state.clj`; qualquer outra lança erro.
+Transições permitidas ficam em `modules/issuance/domain/state.clj`; qualquer outra lança erro.
 
 ## Fluxo de captura (2º marco)
 
-Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`, pede ao ADN os documentos seguintes (`GET /DFe/{ultimoNSU}`, até 50 por vez), grava cada XML (`xml_store`) e `fiscal_documents` (deduplicação por `chave_acesso`), avança o cursor e publica `document.captured`. Lote cheio: continua. Nada novo (`ultNSU == maxNSU`): `next_allowed_at = now() + 1 h`. Primeira captura parte de `GET /DFe/PrimeiroNSU/{data}`. Ver [specs/captura-adn.md](specs/captura-adn.md).
+Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`, pede ao ADN os documentos seguintes (`GET /DFe/{ultimoNSU}`, até 50 por vez), grava cada XML no R2 e `fiscal_documents` (deduplicação por `chave_acesso`), avança o cursor e publica `document.captured`. Lote cheio: continua. Nada novo (`ultNSU == maxNSU`): `next_allowed_at = now() + 1 h`. Primeira captura parte de `GET /DFe/PrimeiroNSU/{data}`. Ver [specs/captura-adn.md](specs/captura-adn.md).
 
 ## Segurança
 

@@ -12,7 +12,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 ## Marco 1 — Emissão em homologação ([ADR-0008](adr/0008-primeiro-marco-emissao-homologacao.md))
 1. ✅ Fundação: `deps.edn`, Integrant, config, migrações, CI (testes + lint), processos `api` e `worker`. O esquema entra por migração junto com cada item abaixo.
 2. ✅ Fila de jobs e registro de eventos (outbox) no Postgres. A entrega por webhook e o feed ficam no item 9.
-3. Clientes de API (chave por hash) e contribuintes.
+3. ✅ Clientes de API (chave por hash, criados no servidor com `create-client`) e contribuintes.
 4. Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro.
 5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
 6. Domínio: montagem e validação da DPS, ID da DPS, máquina de estados.

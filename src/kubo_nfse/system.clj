@@ -3,10 +3,14 @@
   mas cada um só recebe a configuração que usa."
   (:require
    [integrant.core :as ig]
+   [kubo-nfse.modules.api-clients.queries.authenticate :as authenticate]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
    [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
+   [kubo-nfse.modules.taxpayers.routes :as taxpayers-routes]
    [kubo-nfse.platform.db.datasource :as datasource]
    [kubo-nfse.platform.http.handler :as handler]
+   [kubo-nfse.platform.http.wrap-authentication :refer [wrap-authentication]]
+   [kubo-nfse.platform.http.wrap-json-body :refer [wrap-json-body]]
    [kubo-nfse.platform.queue.rescue :as rescue]
    [kubo-nfse.platform.queue.runner :as runner]
    [kubo-nfse.platform.scheduler :as scheduler]
@@ -17,7 +21,9 @@
 (defn system-config [process config]
   (case process
     :api    {::db   (:db config)
-             ::http (assoc (:http config) :db (ig/ref ::db))}
+             ::http (assoc (:http config)
+                           :db          (ig/ref ::db)
+                           :environment (:environment config))}
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
              ::rescue    (assoc (:worker config) :db (ig/ref ::db))
@@ -42,11 +48,16 @@
 (defmethod ig/init-key ::db [_ config]
   (datasource/create config))
 
-(defn- routes [deps]
-  [(monitoring-routes/routes deps)])
+(defn- routes
+  "Tudo em `/v1` exige chave de API. A autenticação vem antes da leitura do corpo."
+  [deps]
+  [(monitoring-routes/routes deps)
+   (into ["/v1" {:middleware [[wrap-authentication #(authenticate/execute deps {:api-key %})]
+                              wrap-json-body]}]
+         (taxpayers-routes/routes deps))])
 
-(defmethod ig/init-key ::http [_ {:keys [db host port]}]
-  (jetty/run-jetty (handler/build (routes {:ds db}))
+(defmethod ig/init-key ::http [_ {:keys [db environment host port]}]
+  (jetty/run-jetty (handler/build (routes {:ds db :environment environment}))
                    {:host host :port port :join? false :send-server-version? false}))
 
 (defmethod ig/halt-key! ::http [_ ^Server server]

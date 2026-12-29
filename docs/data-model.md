@@ -37,7 +37,8 @@ CREATE TABLE taxpayers (
   municipal_registration text,
   municipality_code     char(7) NOT NULL,   -- IBGE
   legal_name            text NOT NULL,
-  tax_regime            text NOT NULL,      -- valores do leiaute 🔴
+  simples_nacional      text NOT NULL,      -- not_opted | mei | me_epp (opSimpNac) 🟢
+  special_tax_regime    text NOT NULL,      -- none | cooperative | … (regEspTrib) 🟢
   environment           text NOT NULL CHECK (environment IN ('homologation','production')),
   created_at            timestamptz NOT NULL DEFAULT now(),
   UNIQUE (api_client_id, document, environment)
@@ -212,4 +213,5 @@ CREATE TABLE municipalities (
 
 ## Pontos a confirmar nos leiautes oficiais
 - 🟢 `dps_id` (45) e chave de acesso (50, com letras): confirmados no XSD 1.02 ([specs](specs/identificadores.md)).
-- 🔴 Valores de regime tributário, formato da série e campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).
+- 🟢 Regime tributário: `opSimpNac` e `regEspTrib` ficam no contribuinte; `regApTribSN` é informado a cada emissão (`TCRegTrib`).
+- 🔴 Formato da série e campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).

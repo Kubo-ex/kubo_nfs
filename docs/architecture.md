@@ -29,10 +29,12 @@ kubo_nfse/
 ├── src/kubo_nfse/
 │   ├── main.clj             # entrada: `api`, `worker` ou `migrate`
 │   ├── system.clj           # Integrant: componentes de cada processo
+│   ├── cli.clj              # comandos de operação: migrações e clientes de API
 │   ├── config.clj           # configuração validada
 │   ├── modules/
 │   │   ├── issuance/        # emissão, cancelamento, substituição
-│   │   ├── taxpayers/       # clientes de API e contribuintes
+│   │   ├── api_clients/     # clientes de API e autenticação
+│   │   ├── taxpayers/       # contribuintes
 │   │   ├── certificates/    # custódia do A1
 │   │   ├── capture/         # captura no ADN
 │   │   ├── events/          # feed e entrega de webhooks
@@ -91,7 +93,8 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 
 ## Segurança
 
-- Chave de API guardada só como hash; comparação em tempo constante.
+- Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Só quem administra o servidor cria, troca ou bloqueia chaves (`cli.clj`).
+- Uma instância de homologação recusa contribuintes de produção.
 - Processo `api` sem a KEK; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
 - Logs sem certificado, senha, chave de API ou XML completo de contribuinte. Os dados de um `ex-info` aparecem no log: nunca coloque neles valores sensíveis fora de um `Secret`.

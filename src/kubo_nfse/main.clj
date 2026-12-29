@@ -1,10 +1,11 @@
 (ns kubo-nfse.main
-  "Entrada: `api`, `worker` ou `migrate`."
+  "Entrada: os processos `api` e `worker`, ou um comando de operação (ver `cli`)."
   (:require
+   [clojure.string :as str]
    [clojure.tools.logging :as log]
+   [kubo-nfse.cli :as cli]
    [kubo-nfse.config :as config]
    [kubo-nfse.platform.db.datasource :as datasource]
-   [kubo-nfse.platform.db.migrate :as migrate]
    [kubo-nfse.system :as system])
   (:gen-class))
 
@@ -16,19 +17,21 @@
                                     (system/stop! system))))
     (log/info "Processo" (name process) "iniciado em" (:environment config))))
 
-(defn- run-migrations! []
-  (migrate/migrate! (datasource/create (:db (config/load-config))))
-  (log/info "Migrações aplicadas"))
+(defn- run-command! [arguments]
+  (cli/run! {:ds (datasource/create (:db (config/load-config)))} arguments))
 
-(defn -main [& [command]]
+(defn- show-usage! []
+  (binding [*out* *err*]
+    (println "Uso: kubo_nfse <comando>\n ")
+    (println (str "  " (str/join "\n  " (concat ["api" "worker"] (cli/usage)))))))
+
+(defn -main [& arguments]
   (try
-    (case command
-      "api"     (run-process! :api)
-      "worker"  (run-process! :worker)
-      "migrate" (do (run-migrations!) (System/exit 0))
-      (do (binding [*out* *err*]
-            (println "Uso: kubo_nfse <api|worker|migrate>"))
-          (System/exit 2)))
+    (cond
+      (= ["api"] arguments)     (run-process! :api)
+      (= ["worker"] arguments)  (run-process! :worker)
+      (cli/command? arguments)  (do (run-command! arguments) (System/exit 0))
+      :else                     (do (show-usage!) (System/exit 2)))
     (catch Exception e
-      (log/error "Falha ao iniciar:" (or (ex-message e) (class e)))
+      (log/error "Falha:" (or (ex-message e) (class e)))
       (System/exit 1))))

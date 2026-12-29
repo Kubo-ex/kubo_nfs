@@ -16,6 +16,7 @@ Requer JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure) e Docke
 docker compose up -d --wait
 export DB_PASSWORD=kubo_nfse_dev   # senha só do banco local
 clojure -M:run migrate
+clojure -M:run create-client "Kubo"   # mostra a chave uma única vez
 clojure -M:run api                 # http://127.0.0.1:8080/health
 clojure -M:run worker
 ```

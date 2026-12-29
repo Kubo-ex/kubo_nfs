@@ -19,7 +19,7 @@ Opção 2.
 
 ```
 src/kubo_nfse/
-├── main.clj · system.clj · config.clj     # entrada e montagem
+├── main.clj · cli.clj · system.clj · config.clj   # entrada e montagem
 ├── modules/<assunto>/
 │   ├── domain/       # funções puras: sem banco, rede, disco ou relógio
 │   ├── commands/     # mudam estado, um arquivo por caso de uso
@@ -63,7 +63,7 @@ Contrato de todo comando e consulta: `(execute deps input)`, onde `deps` traz as
 | `routes`, `jobs` | `commands` e `queries` do mesmo módulo, `platform` |
 | `integrations/x` | a própria integração, `platform` |
 | `platform` | `platform` |
-| `main`, `system`, `config` | tudo |
+| `main`, `cli`, `system`, `config` | tudo |
 
 `test/unit/kubo_nfse/architecture_test.clj` verifica esta tabela e que comandos e consultas só expõem `execute`. Mudar a tabela exige mudar este ADR.
 

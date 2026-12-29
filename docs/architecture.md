@@ -29,9 +29,8 @@ kubo_nfse/
 ├── src/kubo_nfse/
 │   ├── main.clj             # entrada: `api`, `worker` ou `migrate`
 │   ├── system.clj           # Integrant: componentes de cada processo
-│   ├── cli.clj              # comandos de operação: migrações e clientes de API
 │   ├── config.clj           # configuração validada
-│   ├── key_files.clj        # cria .env.api e .env.worker
+│   ├── key_files.clj        # cria .env.api e .env.worker, com as chaves
 │   ├── modules/
 │   │   ├── issuance/        # emissão, cancelamento, substituição
 │   │   ├── api_clients/     # clientes de API e autenticação
@@ -123,7 +122,7 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 
 ## Segurança
 
-- Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Só quem administra o servidor cria, troca ou bloqueia chaves (`cli.clj`).
+- Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Clientes são criados, trocados e bloqueados em `/v1/clients`, só com a chave do administrador (`ADMIN_API_KEY`), que fica no ambiente da api. Uma chave não abre as rotas da outra.
 - O ambiente vem do cabeçalho `Kubo-Environment` em cada emissão ou captura, sem padrão, e é gravado nela (ADR-0012).
 - Env files separados por processo (`.env`, `.env.api`, `.env.worker`), carregados por `bin/with-env`, que os lê como dados e nunca os executa.
 - Processo `api` sem a KEK, e se recusa a iniciar com ela; certificado em claro só na memória do worker (ADR-0007).

@@ -33,6 +33,12 @@
   (testing "porta que não é número"
     (is (str/includes? (error-message {"DB_PASSWORD" "x" "HTTP_PORT" "abc"}) "HTTP_PORT"))))
 
+(deftest admin-key
+  (is (nil? (get-in (config/parse text {"DB_PASSWORD" "x"}) [:admin :api-key])) "opcional")
+  (let [message (error-message {"DB_PASSWORD" "x" "ADMIN_API_KEY" "curta"})]
+    (is (str/includes? message "32 caracteres"))
+    (is (not (str/includes? message "curta")))))
+
 (deftest secrets-from-files
   (let [file (doto (java.io.File/createTempFile "kubo" "secret") .deleteOnExit)
         password #(secret/reveal (get-in (config/parse text %) [:db :password]))]

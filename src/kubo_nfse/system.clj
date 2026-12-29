@@ -5,6 +5,8 @@
    [integrant.core :as ig]
    [kubo-nfse.integrations.sefin.endpoints :as sefin-endpoints]
    [kubo-nfse.modules.api-clients.queries.authenticate :as authenticate]
+   [kubo-nfse.modules.api-clients.queries.authenticate-admin :as authenticate-admin]
+   [kubo-nfse.modules.api-clients.routes :as api-clients-routes]
    [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
    [kubo-nfse.modules.certificates.routes :as certificates-routes]
    [kubo-nfse.modules.issuance.jobs :as issuance-jobs]
@@ -37,6 +39,7 @@
     :api    {::db   (:db config)
              ::http (assoc (:http config)
                            :db          (ig/ref ::db)
+                           :admin-api-key (get-in config [:admin :api-key])
                            :upload-public-key (get-in config [:certificates :upload-public-key]))}
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
@@ -67,9 +70,12 @@
   (datasource/create config))
 
 (defn- routes
-  "Tudo em `/v1` exige chave de API. A autenticação vem antes da leitura do corpo."
+  "Tudo em `/v1` exige chave: a do administrador para gerir clientes, a do cliente para o resto. Uma
+  não abre as rotas da outra. A autenticação vem antes da leitura do corpo."
   [deps]
   [(monitoring-routes/routes deps)
+   (into ["/v1" {:middleware [[wrap-authentication #(authenticate-admin/execute deps {:api-key %})]]}]
+         (api-clients-routes/routes deps))
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate/execute deps {:api-key %})]
                               wrap-json-body]}]
          cat
@@ -77,8 +83,9 @@
           (certificates-routes/routes deps)
           (issuance-routes/routes deps)])])
 
-(defmethod ig/init-key ::http [_ {:keys [db host port upload-public-key]}]
+(defmethod ig/init-key ::http [_ {:keys [db host port admin-api-key upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db
+                                           :admin-api-key     admin-api-key
                                            :upload-public-key (custody-keys/public-key upload-public-key)}))
                    {:host host :port port :join? false :send-server-version? false}))
 

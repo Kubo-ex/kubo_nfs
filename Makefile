@@ -14,7 +14,7 @@ SOURCES := src test build.clj
 .PHONY: env up down psql migrate
 env: ## Cria .env, .env.api e .env.worker, com chaves novas; nunca sobrescreve
 	@test -e .env || { install -m 600 .env.example .env && echo "Criado .env"; }
-	@if [ -e .env.api ] && [ -e .env.worker ]; then echo "As chaves já existem: nada a fazer"; \
+	@if [ -e .env.api ] && [ -e .env.worker ]; then clojure -M:run add-admin-key . && echo "As chaves dos certificados já existem: não foram alteradas"; \
 	else clojure -M:run generate-keys .; fi
 up: ## Sobe o PostgreSQL local
 	docker compose up -d --wait
@@ -31,24 +31,6 @@ api: ## Roda a API (HTTP_PORT, padrão 8080)
 	$(WITH_API) clojure -M:run api
 worker: ## Roda o worker
 	$(WITH_WORKER) clojure -M:run worker
-
-##@ Clientes da API
-.PHONY: client client.rotate client.disable
-client: ## Cria um cliente e mostra a chave: make client NAME="Kubo"
-	@: $(if $(NAME),,$(error Informe NAME, ex.: make client NAME="Kubo"))
-	@$(WITH_ENV) clojure -M:run create-client "$(NAME)"
-client.rotate: ## Troca a chave de um cliente: make client.rotate ID=...
-	@: $(if $(ID),,$(error Informe ID))
-	@$(WITH_ENV) clojure -M:run rotate-client-key "$(ID)"
-client.disable: ## Bloqueia um cliente: make client.disable ID=...
-	@: $(if $(ID),,$(error Informe ID))
-	@$(WITH_ENV) clojure -M:run disable-client "$(ID)"
-
-##@ Contribuintes
-.PHONY: certificate
-certificate: ## Envia o certificado A1: make certificate TAXPAYER=... PFX=arquivo.pfx
-	@: $(if $(and $(TAXPAYER),$(PFX)),,$(error Informe TAXPAYER e PFX, ex.: make certificate TAXPAYER=... PFX=~/empresa.pfx))
-	@$(WITH_ENV) bin/send-certificate "$(TAXPAYER)" "$(PFX)"
 
 ##@ Qualidade
 .PHONY: check test test.unit test.integration lint fmt fmt.check

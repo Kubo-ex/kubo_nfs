@@ -6,6 +6,8 @@
 {:db          {:jdbc-url #env ["DB_URL" "jdbc:postgresql://127.0.0.1:5543/kubo_nfse"]
                :user     #env ["DB_USER" "kubo_nfse"]
                :password #env-secret "DB_PASSWORD"}
+ ;; Abre as rotas de clientes de API. Só a api recebe; sem ela, essas rotas ficam fechadas.
+ :admin       {:api-key #env-secret "ADMIN_API_KEY"}
  ;; Chaves do ADR-0007, criadas por `generate-keys`. A api só recebe a pública; o worker, as outras.
  :certificates {:upload-public-key  #env ["UPLOAD_PUBLIC_KEY" nil]
                 :upload-private-key #env-secret "UPLOAD_PRIVATE_KEY"

@@ -8,11 +8,11 @@
            second))
 
 (defn wrap-authentication
-  "Exige uma chave de API válida e põe o cliente em `:api-client-id`.
+  "Exige uma chave válida e junta à requisição o que a autenticação descobriu.
   `authenticate`: função da chave que devolve o resultado de uma consulta."
   [handler authenticate]
   (fn [request]
-    (if-let [client-id (some-> (bearer-token request) authenticate :ok :api-client-id)]
-      (handler (assoc request :api-client-id client-id))
+    (if-let [identity (some-> (bearer-token request) authenticate :ok)]
+      (handler (merge request identity))
       (assoc (error-response/build 401 "unauthenticated" "Chave de API ausente ou inválida.")
              :headers {"WWW-Authenticate" "Bearer"}))))

@@ -9,7 +9,10 @@ O Kubo e outros integradores precisam pedir emissões e capturas e ser avisados 
 ## Decisão
 **API REST JSON, versionada no caminho (`/v1`)**, autenticada por chave de API no cabeçalho `Authorization: Bearer`.
 
+Todo o uso do serviço é pela API. No servidor ficam só a instalação e as migrações.
+
 Recursos iniciais:
+- `POST /v1/clients`, `GET /v1/clients`, `POST /v1/clients/{id}/rotate-key`, `DELETE /v1/clients/{id}` (acrescentado em 2026-12-29: antes eram comandos no servidor; exigem a chave do administrador)
 - `POST /v1/taxpayers`, `GET /v1/taxpayers/{id}`, `PATCH /v1/taxpayers/{id}` (acrescentado em 2026-12-29: regime, município, inscrição e razão social mudam; documento não)
 - `POST /v1/taxpayers/{id}/certificates` (upload do A1; `202`, conferido depois pelo worker; a resposta nunca devolve o certificado), `GET …/certificates/{cid}` (situação), `DELETE …/certificates/{cid}` (revogação)
 - `POST /v1/issuances` (exige cabeçalho `Idempotency-Key`), `GET /v1/issuances/{id}`, `POST /v1/issuances/{id}/cancel`, `POST /v1/issuances/{id}/substitute`

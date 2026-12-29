@@ -17,6 +17,9 @@
          [:jdbc-url [:re {:error/message "deve começar com jdbc:postgresql:"} #"^jdbc:postgresql:"]]
          [:user NonBlank]
          [:password [:fn {:error/message "defina DB_PASSWORD"} secret/secret?]]]]
+   [:admin [:map {:closed true}
+            [:api-key [:maybe [:fn {:error/message "ADMIN_API_KEY precisa de pelo menos 32 caracteres"}
+                               #(and (secret/secret? %) (<= 32 (count (secret/reveal %))))]]]]]
    [:certificates [:map {:closed true}
                    [:upload-public-key [:maybe NonBlank]]
                    [:upload-private-key [:maybe [:fn secret/secret?]]]

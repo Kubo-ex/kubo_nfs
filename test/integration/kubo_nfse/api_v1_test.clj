@@ -2,13 +2,8 @@
   "Contrato HTTP, com o processo `api` de verdade."
   (:require
    [clojure.data.json :as json]
-   [clojure.java.io :as io]
-   [clojure.java.shell :as shell]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [kubo-nfse.modules.api-clients.commands.disable-client :as disable-client]
-   [kubo-nfse.modules.api-clients.commands.register-client :as register-client]
-   [kubo-nfse.modules.api-clients.commands.rotate-api-key :as rotate-api-key]
    [kubo-nfse.platform.db.query :as query]
    [kubo-nfse.platform.secret :as secret]
    [kubo-nfse.support.custody :as custody]
@@ -24,8 +19,11 @@
 
 (def ^:dynamic *base-url* nil)
 
+(def ^:private admin-key "kubo_nfse_chave-de-administrador-dos-testes")
+
 (defn- with-api [f]
-  (let [system (system/start! :api {:certificates (custody/api-config)
+  (let [system (system/start! :api {:admin        {:api-key (secret/secret admin-key)}
+                                    :certificates (custody/api-config)
                                     :db           database/*config*
                                     :http         {:host "127.0.0.1" :port 0}})
         port   (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (::system/http system))))]
@@ -46,11 +44,13 @@
                                   (HttpRequest$BodyPublishers/ofString (json/write-str body))
                                   (HttpRequest$BodyPublishers/noBody))))
                (HttpResponse$BodyHandlers/ofString))]
-    {:status (.statusCode response)
-     :body   (json/read-str (.body response) :key-fn keyword)}))
+    {:status  (.statusCode response)
+     :headers (into {} (.map (.headers response)))
+     :body    (json/read-str (.body response) :key-fn keyword)}))
 
 (defn- create-client! []
-  (-> (register-client/execute {:ds *ds*} {:name "Teste"}) :ok (update :api-key secret/reveal)))
+  (let [{:keys [id api_key]} (:body (request "POST" "/v1/clients" admin-key {:name "Teste"}))]
+    {:id id :api-key api_key}))
 
 (def ^:private taxpayer
   {:document          "12.ABC.345/01DE-35"
@@ -73,13 +73,31 @@
                                            (query/run! *ds* {:select [:*] :from :api-clients})))
                               api-key))))
     (testing "troca de chave"
-      (let [new-key (-> (rotate-api-key/execute {:ds *ds*} {:api-client-id id}) :ok :api-key secret/reveal)]
+      (let [rotate  #(request "POST" (str "/v1/clients/" id "/rotate-key") admin-key nil)
+            new-key (get-in (rotate) [:body :api_key])]
         (is (= [401 404] [(status api-key) (status new-key)]))
-        (testing "cliente desativado"
-          (disable-client/execute {:ds *ds*} {:api-client-id id})
+        (testing "cliente bloqueado"
+          (is (= 200 (:status (request "DELETE" (str "/v1/clients/" id) admin-key nil))))
           (is (= 401 (status new-key)))
-          (is (= {:error {:code :api-client-not-found}}
-                 (rotate-api-key/execute {:ds *ds*} {:api-client-id id}))))))))
+          (is (= [404 "api_client_not_found"] ((juxt :status code) (rotate)))))))))
+
+(deftest manage-clients
+  (let [created (request "POST" "/v1/clients" admin-key {:name "Kubo"})
+        listed  (request "GET" "/v1/clients" admin-key nil)]
+    (is (= [201 ["no-store"]] [(:status created) (get-in created [:headers "cache-control"])]))
+    (is (= [["Kubo" nil]] (map (juxt :name :disabled_at) (get-in listed [:body :clients]))))
+    (is (not (str/includes? (pr-str (:body listed)) (get-in created [:body :api_key]))))
+    (is (= [422 422 422] (map #(:status (request "POST" "/v1/clients" admin-key %)) [{} {:name " "} {:name "x" :extra 1}])))
+    (is (= [404 404] (map #(:status (request "DELETE" (str "/v1/clients/" %) admin-key nil)) [(random-uuid) "invalido"])))
+    (testing "uma chave não abre as rotas da outra"
+      (doseq [key [nil "errada" (get-in created [:body :api_key])]]
+        (is (= [401 401 401 401]
+               (map :status [(request "GET" "/v1/clients" key nil)
+                             (request "POST" "/v1/clients" key {:name "Invasor"})
+                             (request "POST" (str "/v1/clients/" (get-in created [:body :id]) "/rotate-key") key nil)
+                             (request "DELETE" (str "/v1/clients/" (get-in created [:body :id])) key nil)]))))
+      (is (= 401 (:status (request "POST" "/v1/taxpayers" admin-key taxpayer))))
+      (is (= 1 (count (query/run! *ds* {:select [:*] :from :api-clients})))))))
 
 (deftest register-and-read-taxpayer
   (let [{:keys [api-key]} (create-client!)
@@ -123,8 +141,8 @@
         path  (str "/v1/taxpayers/" id)
         shown #(:body (request "GET" path api-key nil))
         before (shown)]
-    (is (= {:status 200 :body {:id id}}
-           (request "PATCH" path api-key {:simples_nacional "not_opted" :municipal_registration nil})))
+    (is (= [200 {:id id}]
+           ((juxt :status :body) (request "PATCH" path api-key {:simples_nacional "not_opted" :municipal_registration nil}))))
     (is (= (assoc before :simples_nacional "not_opted" :municipal_registration nil) (shown))
         "o que não foi informado não muda")
     (testing "alterações recusadas"
@@ -172,22 +190,6 @@
                                              (request "DELETE" certificate-path other nil)])))
           (is (= "active" (get-in (shown) [:body :status]))))
         (is (= [200 "revoked"] ((juxt :status (comp :status :body)) (request "DELETE" certificate-path api-key nil)))))
-      (testing "bin/send-certificate"
-        (let [file (java.io.File/createTempFile "certificado de teste" ".pfx")
-              send (fn [password]
-                     (shell/sh "bin/send-certificate" taxpayer-id (str file)
-                               :in (str password "\n")
-                               :env (assoc (into {} (System/getenv)) "API_KEY" api-key "KUBO_NFSE_URL" *base-url*)))]
-          (try
-            (io/copy (pfx/create {:cnpj "12ABC34501DE35"}) file)
-            (let [{:keys [exit out err]} (send pfx/password)]
-              (is (= 0 exit) err)
-              (is (str/includes? out "Certificado ativo"))
-              (is (not (str/includes? (str out err) pfx/password))))
-            (let [{:keys [exit err]} (send "senha \"errada\" \\ $é")]
-              (is (= 1 exit))
-              (is (str/includes? err "certificado recusado")))
-            (finally (.delete file)))))
       (testing "envios inválidos não repetem a senha na resposta"
         (doseq [change [{:pfx "não é base64"} {:pfx ""} {:password nil} {:can_sign "sim"}
                         {:can_sign false :can_query false} {:extra 1}]

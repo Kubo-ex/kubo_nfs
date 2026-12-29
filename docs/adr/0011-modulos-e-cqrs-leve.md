@@ -19,7 +19,7 @@ Opção 2.
 
 ```
 src/kubo_nfse/
-├── main.clj · cli.clj · system.clj · config.clj   # entrada e montagem
+├── main.clj · system.clj · config.clj   # entrada e montagem
 ├── modules/<assunto>/
 │   ├── domain/       # funções puras: sem banco, rede, disco ou relógio
 │   ├── commands/     # mudam estado, um arquivo por caso de uso

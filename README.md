@@ -1,6 +1,6 @@
 # kubo_nfse
 
-Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Já aceita os grupos de IBS/CBS da reforma tributária.
+Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Todo o uso é pela API REST. Já aceita os grupos de IBS/CBS da reforma tributária.
 
 **Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
 
@@ -54,7 +54,7 @@ A ordem importa: cada etapa usa o que a anterior criou.
 ```mermaid
 flowchart TD
   A["Passo 1: instalar<br/>make env, make up, make migrate"] --> B["Passo 2: ligar<br/>make api, make worker"]
-  B --> C["Passo 3: criar o cliente<br/>gera a chave de API"]
+  B --> C["Passo 3: criar o cliente<br/>com a chave do administrador"]
   C --> D["Passo 4: cadastrar a empresa<br/>gera o TAXPAYER_ID"]
   D --> E["Passo 5: enviar o certificado A1"]
   E --> F{"Certificado ativo?"}
@@ -164,17 +164,18 @@ curl http://127.0.0.1:8080/health      # {"status":"ok"}
 
 ### Passo 3: criar o cliente de API
 
-O cliente é o sistema que vai chamar a API. A chave aparece **uma única vez**:
+O cliente é o sistema que vai chamar a API. Quem cria clientes é o administrador, com a chave que o `make env` gerou em `.env.api`:
 
 ```bash
-make client NAME="Meu sistema"
+ADMIN_API_KEY=$(sed -n 's/^ADMIN_API_KEY=//p' .env.api)
+
+API_KEY=$(curl -s http://127.0.0.1:8080/v1/clients \
+  -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Meu sistema"}' | jq -r .api_key)
 ```
 
-Guarde a chave no terminal. O comando espera você colar e não mostra nada:
-
-```bash
-read -rs API_KEY && export API_KEY
-```
+A chave do cliente aparece **só nessa resposta**. Aqui ela fica na variável `API_KEY`; no seu sistema, guarde-a como segredo. Se perder, gere outra em `POST /v1/clients/{id}/rotate-key`.
 
 ### Passo 4: cadastrar a empresa
 
@@ -202,11 +203,32 @@ TAXPAYER_ID=$(curl -s http://127.0.0.1:8080/v1/taxpayers \
 
 ### Passo 5: enviar o certificado
 
+Digite a senha do certificado. Ela não aparece na tela nem fica no histórico:
+
 ```bash
-make certificate TAXPAYER=$TAXPAYER_ID PFX=~/empresa.pfx
+read -rs PFX_PASSWORD && export PFX_PASSWORD
 ```
 
-O comando pede a senha sem mostrá-la, envia o arquivo e espera o worker conferir. No fim, aparece `Certificado ativo até …`. O certificado fica autorizado a consultar e a assinar.
+O arquivo vai em base64, dentro do JSON:
+
+```bash
+CERTIFICATE_ID=$(base64 < ~/empresa.pfx | tr -d '\n' \
+  | jq -R '{pfx: ., password: env.PFX_PASSWORD, can_query: true, can_sign: true}' \
+  | curl -s http://127.0.0.1:8080/v1/taxpayers/$TAXPAYER_ID/certificates \
+      -H "Authorization: Bearer $API_KEY" \
+      -H "Content-Type: application/json" \
+      -d @- | tee /dev/stderr | jq -r .id)
+unset PFX_PASSWORD
+```
+
+O worker confere o certificado em segundos. Consulte até `status` ser `active`; se for `rejected`, o motivo está em `rejection_reason`:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/taxpayers/$TAXPAYER_ID/certificates/$CERTIFICATE_ID \
+  -H "Authorization: Bearer $API_KEY" | jq
+```
+
+Fora do seu computador, envie sempre por HTTPS.
 
 ### Passo 6: emitir em homologação
 
@@ -278,7 +300,8 @@ Para parar tudo, use `Ctrl+C` nos dois processos e `make down`. Os dados são ma
 |---|---|
 | `falta o arquivo .env` | rode `make env` |
 | `database_unavailable` | rode `make up` |
-| `401` | a chave está errada ou o cliente foi bloqueado; `make client.rotate ID=…` gera outra |
+| `401` | a chave está errada ou o cliente foi bloqueado. Rotas de clientes exigem a chave do administrador; as demais, a do cliente |
+| Falta `ADMIN_API_KEY` em `.env.api` | rode `make env`, que a acrescenta, e reinicie a API |
 | `400 invalid_environment` | envie `Kubo-Environment: homologation` ou `production` |
 | `409 no_signing_certificate` | repita o passo 5; o certificado pode ter vencido |
 | `409 idempotency_key_reused` | essa chave já foi usada com outros dados; use outra |
@@ -290,11 +313,14 @@ Para parar tudo, use `Ctrl+C` nos dois processos e `make down`. Os dados são ma
 ## Referência
 
 ### Rotas
-Todas, menos `/health`, exigem `Authorization: Bearer <chave>`.
+As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/clients`, a do cliente nas demais.
 
 | Rota | Uso |
 |---|---|
 | `GET /health` | situação da API e do banco |
+| `POST`, `GET /v1/clients` | criar e listar clientes |
+| `POST /v1/clients/{id}/rotate-key` | trocar a chave |
+| `DELETE /v1/clients/{id}` | bloquear |
 | `POST /v1/taxpayers` | cadastrar contribuinte |
 | `GET`, `PATCH /v1/taxpayers/{id}` | consultar e alterar |
 | `POST /v1/taxpayers/{id}/certificates` | enviar certificado |
@@ -311,8 +337,8 @@ A mesma instalação atende homologação e produção; quem escolhe é cada emi
 
 | Arquivo | Conteúdo | Quem recebe |
 |---|---|---|
-| `.env` | banco, porta | API, worker e comandos |
-| `.env.api` | chave pública de envio de certificados | só a API |
+| `.env` | banco, porta | API, worker e migrações |
+| `.env.api` | chave do administrador e chave pública de envio de certificados | só a API |
 | `.env.worker` | chave mestra dos certificados e chave privada de envio | só o worker |
 
 O Makefile carrega os arquivos sozinho, e nenhum vai para o repositório. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`. Todas as opções estão em [`resources/config.edn`](resources/config.edn).

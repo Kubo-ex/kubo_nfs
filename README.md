@@ -2,7 +2,7 @@
 
 Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Todo o uso é pela API REST. Já aceita os grupos de IBS/CBS da reforma tributária.
 
-**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Receber avisos](#receber-avisos) · [Documentação da API](#documentação-da-api) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
+**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Receber avisos](#receber-avisos) · [Lista de municípios](#lista-de-municípios) · [Documentação da API](#documentação-da-api) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
 
 ## Situação
 
@@ -128,7 +128,7 @@ Detalhes: [arquitetura](docs/architecture.md) · [modelo de dados](docs/data-mod
 ### Antes de começar
 - JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure), Docker, `make`, `curl` e `jq`.
 - O **certificado A1** (`.pfx` ou `.p12`) da empresa que vai emitir, e a senha. A matriz serve para as filiais.
-- Um município que emita pelo sistema nacional. Confirme com a prefeitura.
+- Um município que emita pelo sistema nacional. Veja no [painel da Receita](https://www.gov.br/nfse/pt-br/municipios/monitoramento-adesoes) e confirme com a prefeitura.
 
 Sem certificado, você consegue ir até o passo 4. O ciclo completo, com certificado fictício e Sefin simulada, roda com `make test`.
 
@@ -331,6 +331,30 @@ Nenhum aviso se perde: todos ficam em `GET /v1/events`, com ou sem webhook. Guar
 
 O endereço precisa ser `https://` e público. Para testar com um sistema na sua máquina, descomente `WEBHOOK_ALLOW_PRIVATE_NETWORK=true` no `.env` e reinicie a API e o worker.
 
+## Lista de municípios
+
+`GET /v1/municipalities` mostra quais municípios aderiram ao emissor nacional, com filtros por `state`, `national_issuer` e `code`. A lista começa vazia e é preenchida à mão, com a chave do administrador:
+
+```bash
+curl -s -X PUT http://127.0.0.1:8080/v1/municipalities/3550308 \
+  -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "São Paulo", "national_issuer": true}' | jq
+```
+
+O código é o do IBGE, e o estado vem dele. Para vários de uma vez, crie `municipios.csv` com `código,nome,true` ou `false` em cada linha:
+
+```bash
+while IFS=, read -r code name issuer || [ -n "$code" ]; do
+  jq -n --arg name "$name" --argjson issuer "$issuer" '{name: $name, national_issuer: $issuer}' \
+    | curl -s -X PUT "http://127.0.0.1:8080/v1/municipalities/$code" \
+        -H "Authorization: Bearer $ADMIN_API_KEY" -H "Content-Type: application/json" -d @- \
+    | jq -c .
+done < municipios.csv
+```
+
+Fonte para o preenchimento: [painel de adesões da Receita Federal](https://www.gov.br/nfse/pt-br/municipios/monitoramento-adesoes), coluna "Emissor Nacional". A lista só orienta e não bloqueia emissões. Município ausente quer dizer "não verificado".
+
 ## Documentação da API
 
 Com a API rodando, abra <http://127.0.0.1:8080/docs>. A página, feita com [Scalar](https://github.com/scalar/scalar), mostra todas as rotas, campos e erros, e permite testar as requisições. Ela não carrega nem envia nada para fora do serviço.
@@ -345,7 +369,7 @@ A especificação OpenAPI fica em `/openapi.json` ([arquivo](resources/docs/open
 |---|---|
 | `falta o arquivo .env` | rode `make env` |
 | `database_unavailable` | rode `make up` |
-| `401` | a chave está errada ou o cliente foi bloqueado. Rotas de clientes exigem a chave do administrador; as demais, a do cliente |
+| `401` | a chave está errada ou o cliente foi bloqueado. Rotas de clientes e o preenchimento de municípios exigem a chave do administrador; as demais, a do cliente |
 | Falta `ADMIN_API_KEY` em `.env.api` | rode `make env`, que a acrescenta, e reinicie a API |
 | `400 invalid_environment` | envie `Kubo-Environment: homologation` ou `production` |
 | `409 no_signing_certificate` | repita o passo 5; o certificado pode ter vencido |
@@ -359,7 +383,7 @@ A especificação OpenAPI fica em `/openapi.json` ([arquivo](resources/docs/open
 ## Referência
 
 ### Rotas
-As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/clients`, a do cliente nas demais.
+As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/clients` e para preencher municípios, a do cliente nas demais.
 
 | Rota | Uso |
 |---|---|
@@ -381,6 +405,8 @@ As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/c
 | `POST /v1/webhook/rotate-secret` | trocar o segredo |
 | `POST /v1/webhook/test` | enviar um evento de teste |
 | `GET /v1/events` | listar os eventos |
+| `GET /v1/municipalities` | listar municípios e a adesão ao emissor nacional |
+| `PUT`, `DELETE /v1/municipalities/{code}` | preencher a lista; chave do administrador |
 
 A mesma instalação atende homologação e produção; quem escolhe é cada emissão ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)). Os campos de cada rota estão em `/docs`, e as regras fiscais em [regras da DPS](docs/specs/regras-da-dps.md).
 

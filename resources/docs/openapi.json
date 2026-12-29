@@ -37,6 +37,10 @@
       "description": "Avisos do que aconteceu, por webhook ou por consulta."
     },
     {
+      "name": "Municípios",
+      "description": "Quais municípios aderiram ao emissor nacional."
+    },
+    {
       "name": "Serviço"
     }
   ],
@@ -1014,6 +1018,178 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/municipalities": {
+      "get": {
+        "tags": [
+          "Municípios"
+        ],
+        "operationId": "listMunicipalities",
+        "summary": "Listar os municípios",
+        "description": "A lista é preenchida à mão pelo administrador e **serve para orientar**: quem decide se a nota é aceita é a Sefin. Um município ausente ainda não foi verificado; não significa que ele não emite.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Sigla do estado, em maiúsculas.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            }
+          },
+          {
+            "name": "national_issuer",
+            "in": "query",
+            "description": "Só os que aderiram (`true`) ou os que não aderiram (`false`).",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Um município, pelo código IBGE.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{7}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Municípios da lista, por estado e nome.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MunicipalityList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/municipalities/{code}": {
+      "put": {
+        "tags": [
+          "Municípios"
+        ],
+        "operationId": "saveMunicipality",
+        "summary": "Incluir ou atualizar um município",
+        "description": "Exige a chave do administrador.",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "Código IBGE, com 7 dígitos. O estado vem dele.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{7}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MunicipalityInput"
+              },
+              "example": {
+                "name": "São Paulo",
+                "national_issuer": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Município gravado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Municipality"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Municípios"
+        ],
+        "operationId": "removeMunicipality",
+        "summary": "Tirar um município da lista",
+        "description": "Exige a chave do administrador.",
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "Código IBGE, com 7 dígitos. O estado vem dele.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{7}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Município retirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MunicipalityRemoved"
                 }
               }
             }
@@ -2524,6 +2700,89 @@
           "last_delivered_at",
           "last_failed_at",
           "last_failure"
+        ],
+        "additionalProperties": false
+      },
+      "MunicipalityInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome.",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "national_issuer": {
+            "type": "boolean",
+            "description": "Se o município aderiu ao emissor nacional."
+          }
+        },
+        "required": [
+          "name",
+          "national_issuer"
+        ],
+        "additionalProperties": false
+      },
+      "Municipality": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Código IBGE.",
+            "pattern": "^[0-9]{7}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome."
+          },
+          "state": {
+            "type": "string",
+            "description": "Sigla do estado."
+          },
+          "national_issuer": {
+            "type": "boolean",
+            "description": "Se o município aderiu ao emissor nacional."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Última vez que alguém preencheu este município.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "state",
+          "national_issuer",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "MunicipalityList": {
+        "type": "object",
+        "properties": {
+          "municipalities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Municipality"
+            }
+          }
+        },
+        "required": [
+          "municipalities"
+        ],
+        "additionalProperties": false
+      },
+      "MunicipalityRemoved": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Código IBGE."
+          }
+        },
+        "required": [
+          "code"
         ],
         "additionalProperties": false
       }

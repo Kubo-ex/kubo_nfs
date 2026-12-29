@@ -16,6 +16,7 @@
    [kubo-nfse.modules.issuance.routes :as issuance-routes]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
    [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
+   [kubo-nfse.modules.municipalities.routes :as municipalities-routes]
    [kubo-nfse.modules.taxpayers.routes :as taxpayers-routes]
    [kubo-nfse.platform.crypto.custody-keys :as custody-keys]
    [kubo-nfse.platform.db.datasource :as datasource]
@@ -79,20 +80,23 @@
   (datasource/create config))
 
 (defn- routes
-  "Tudo em `/v1` exige chave: a do administrador para gerir clientes, a do cliente para o resto. Uma
-  não abre as rotas da outra. A autenticação vem antes da leitura do corpo."
+  "Tudo em `/v1` exige chave: a do administrador para gerir clientes e a lista de municípios, a do
+  cliente para o resto. Uma não abre as rotas da outra. A autenticação vem antes da leitura do corpo."
   [deps]
   [(monitoring-routes/routes deps)
    (documentation-routes/routes)
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate-admin/execute deps {:api-key %})]]}]
-         (api-clients-routes/routes deps))
+         cat
+         [(api-clients-routes/routes deps)
+          (municipalities-routes/admin-routes deps)])
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate/execute deps {:api-key %})]
                               wrap-json-body]}]
          cat
          [(taxpayers-routes/routes deps)
           (certificates-routes/routes deps)
           (issuance-routes/routes deps)
-          (events-routes/routes deps)])])
+          (events-routes/routes deps)
+          (municipalities-routes/routes deps)])])
 
 (defmethod ig/init-key ::http [_ {:keys [db host port admin-api-key private-network-allowed? upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db

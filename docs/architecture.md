@@ -40,6 +40,7 @@ kubo_nfse/
 │   │   ├── certificates/    # custódia do A1
 │   │   ├── capture/         # captura no ADN
 │   │   ├── events/          # feed e entrega de webhooks
+│   │   ├── municipalities/  # lista de adesão ao emissor nacional
 │   │   └── monitoring/      # /health e sinal de vida do worker
 │   │       └── (cada módulo: domain/ commands/ queries/ db/ routes.clj jobs.clj)
 │   ├── integrations/{sefin,adn,r2}/

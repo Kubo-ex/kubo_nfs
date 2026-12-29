@@ -12,6 +12,7 @@
    [kubo-nfse.modules.events.commands.configure-webhook :as configure-webhook]
    [kubo-nfse.modules.issuance.commands.request-cancellation :as request-cancellation]
    [kubo-nfse.modules.issuance.domain.request :as request]
+   [kubo-nfse.modules.municipalities.commands.save-municipality :as save-municipality]
    [kubo-nfse.modules.taxpayers.commands.register-taxpayer :as register-taxpayer]
    [kubo-nfse.modules.taxpayers.commands.update-taxpayer :as update-taxpayer]
    [kubo-nfse.support.openapi :as openapi]
@@ -57,6 +58,7 @@
    "TaxpayerInput"     @#'register-taxpayer/Input
    "TaxpayerChanges"   @#'update-taxpayer/Changes
    "CertificateInput"  @#'submit-certificate/Input
+   "MunicipalityInput" @#'save-municipality/Input
    "WebhookInput"      (@#'configure-webhook/input-schema false)
    "CancellationInput" @#'request-cancellation/Input
    "IssuanceInput"     request/Schema})

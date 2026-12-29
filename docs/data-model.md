@@ -243,12 +243,12 @@ CREATE TABLE outbox_events (
 );
 CREATE INDEX outbox_events_feed ON outbox_events (api_client_id, id);
 
--- Referência: municípios
+-- Referência: municípios, preenchida pelo administrador. Ausente = não verificado
 CREATE TABLE municipalities (
   code                  char(7) PRIMARY KEY,     -- IBGE
   name                  text NOT NULL,
   state                 char(2) NOT NULL,
-  national_standard     boolean NOT NULL DEFAULT false,  -- fonte 🔴
+  national_issuer       boolean NOT NULL,        -- aderiu ao emissor nacional
   updated_at            timestamptz NOT NULL DEFAULT now()
 );
 ```

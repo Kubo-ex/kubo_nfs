@@ -104,6 +104,24 @@
       (is (= 401 (:status (request "POST" "/v1/taxpayers" admin-key taxpayer))))
       (is (= 1 (count (query/run! *ds* {:select [:*] :from :api-clients})))))))
 
+(deftest municipalities
+  (let [{:keys [api-key]} (create-client!)
+        path   "/v1/municipalities/3550308"
+        body   {:name "São Paulo" :national_issuer true}
+        listed #(request "GET" (str "/v1/municipalities" %1) %2 nil)]
+    (is (= [200 {:municipalities []}] ((juxt :status :body) (listed "" api-key))))
+    (is (= [200 "SP"] ((juxt :status (comp :state :body)) (request "PUT" path admin-key body))))
+    (is (= [["3550308" "São Paulo" true]]
+           (map (juxt :code :name :national_issuer)
+                (get-in (listed "?state=SP&national_issuer=true" api-key) [:body :municipalities]))))
+    (is (= [422 422 422] (map :status [(request "PUT" "/v1/municipalities/123" admin-key body)
+                                       (request "PUT" path admin-key {})
+                                       (listed "?state=sp" api-key)])))
+    (testing "o cliente só consulta; o administrador só preenche"
+      (is (= [401 401 401] (map :status [(request "PUT" path api-key body) (request "DELETE" path api-key nil)
+                                         (listed "" admin-key)]))))
+    (is (= [200 404] (map :status (repeatedly 2 #(request "DELETE" path admin-key nil)))))))
+
 (deftest webhook-and-events
   (with-receiver {}
     (fn [port requests]

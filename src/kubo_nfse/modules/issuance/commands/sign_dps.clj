@@ -8,28 +8,21 @@
    [kubo-nfse.modules.issuance.db.save-document :refer [save-document!]]
    [kubo-nfse.modules.issuance.db.schedule :refer [schedule!]]
    [kubo-nfse.modules.issuance.domain.build-dps :refer [build-dps]]
+   [kubo-nfse.modules.issuance.domain.layout :as layout]
    [kubo-nfse.platform.xml.document :as document]
    [kubo-nfse.platform.xml.schema-errors :refer [schema-errors]]
    [kubo-nfse.platform.xml.serialize :refer [serialize]]
    [kubo-nfse.platform.xml.sign :refer [sign]]
-   [next.jdbc :as jdbc])
-  (:import
-   (java.sql Timestamp)
-   (java.time ZoneId)))
-
-(def ^:private application "kubo_nfse")
-
-(defn- offset-date-time [^Timestamp timestamp]
-  (.toOffsetDateTime (.atZone (.toInstant timestamp) (ZoneId/of "America/Sao_Paulo"))))
+   [next.jdbc :as jdbc]))
 
 (defn- build [{:keys [taxpayer input environment series number issued-at]}]
-  (document/build "http://www.sped.fazenda.gov.br/nfse"
+  (document/build layout/namespace-uri
                   (build-dps taxpayer
                              {:environment environment
                               :series      series
                               :number      number
-                              :issued-at   (offset-date-time issued-at)
-                              :application application}
+                              :issued-at   (layout/local-time issued-at)
+                              :application layout/application}
                              input)))
 
 (defn- fail! [ds issuance reason]

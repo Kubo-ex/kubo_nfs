@@ -86,7 +86,22 @@ Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platfo
 
 **Provisório:** até o ADR-0009 ser implementado, os XMLs ficam no Postgres, em `issuance_documents`, sem cifra própria, assim como os demais dados do pedido.
 
-Cancelamento (`POST /v1/issuances/{id}/cancel`) e substituição ainda não existem.
+## Fluxo de cancelamento
+
+1. **Pedido** (`request_cancellation`, na api): `POST /v1/issuances/{id}/cancel` com motivo e descrição. Só para nota `authorized`; vira `cancel-requested`. Repetir o pedido devolve a situação atual.
+2. **Registro** (`cancel_nfse`, no worker): assina o evento `101101` e envia no ambiente em que a nota foi emitida.
+
+| Resposta da Sefin | Emissão | Evento para o cliente |
+|---|---|---|
+| Registrado | `canceled`, XML do evento guardado | `issuance.canceled` |
+| Recusado, e a consulta diz que a nota já está cancelada | `canceled` | `issuance.canceled` |
+| Recusado, e não há cancelamento | volta a `authorized` | `issuance.cancellation_rejected` |
+| Certificado recusado ou ausente no primeiro envio | volta a `authorized` | `issuance.cancellation_failed` |
+| Sem resposta segura | continua `cancel-requested`; a fila tenta de novo | nenhum |
+
+Reenviar um cancelamento é inofensivo, então aqui não é preciso consultar antes. A emissão só volta a `authorized` quando é certo que a nota não foi cancelada. O prazo e as regras do município ficam com a Sefin.
+
+Substituição ainda não existe.
 
 ## Máquina de estados da emissão
 

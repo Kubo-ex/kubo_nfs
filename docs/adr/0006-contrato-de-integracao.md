@@ -13,11 +13,11 @@ Recursos iniciais:
 - `POST /v1/taxpayers`, `GET /v1/taxpayers/{id}`, `PATCH /v1/taxpayers/{id}` (acrescentado em 2026-12-29: regime, município, inscrição e razão social mudam; documento não)
 - `POST /v1/taxpayers/{id}/certificates` (upload do A1; `202`, conferido depois pelo worker; a resposta nunca devolve o certificado), `GET …/certificates/{cid}` (situação), `DELETE …/certificates/{cid}` (revogação)
 - `POST /v1/issuances` (exige cabeçalho `Idempotency-Key`), `GET /v1/issuances/{id}`, `POST /v1/issuances/{id}/cancel`, `POST /v1/issuances/{id}/substitute`
-- `GET /v1/issuances/{id}/xml`, `GET /v1/documents/{id}/xml`
+- `GET /v1/issuances/{id}/xml`, `GET /v1/issuances/{id}/cancellation/xml`, `GET /v1/documents/{id}/xml`
 - `POST /v1/taxpayers/{id}/capture` (dispara captura), `GET /v1/documents?taxpayer_id=…&since=…`
 - `GET /v1/events?after=<cursor>` (feed)
 
-**Eventos** (`issuance.authorized`, `issuance.rejected`, `issuance.failed`, `issuance.canceled`, `issuance.substituted`, `document.captured`, `certificate.activated`, `certificate.rejected`, `certificate.expiring`):
+**Eventos** (`issuance.authorized`, `issuance.rejected`, `issuance.failed`, `issuance.canceled`, `issuance.cancellation_rejected`, `issuance.cancellation_failed`, `issuance.substituted`, `document.captured`, `certificate.activated`, `certificate.rejected`, `certificate.expiring`):
 - Entregues por **webhook**: `POST` na URL do cliente, corpo JSON, cabeçalhos `Kubo-Event-Id`, `Kubo-Timestamp` e `Kubo-Signature` (HMAC-SHA256 de `timestamp.corpo` com o segredo do cliente).
 - Retry com espera exponencial por até 24 h; o cliente deve tratar eventos de forma idempotente pelo `Kubo-Event-Id`.
 - **Feed `/v1/events`** com cursor para recuperar qualquer evento perdido.

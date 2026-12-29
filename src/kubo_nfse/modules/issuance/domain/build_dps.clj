@@ -1,21 +1,16 @@
 (ns kubo-nfse.modules.issuance.domain.build-dps
   "Monta a DPS do leiaute 1.02 como árvore de elementos. A ordem dos elementos é a do XSD."
   (:require
-   [clojure.string :as str]
    [kubo-nfse.modules.issuance.domain.dps-id :as dps-id]
+   [kubo-nfse.modules.issuance.domain.layout :as layout :refer [text]]
    [kubo-nfse.shared.document :as document])
   (:import
-   (java.math RoundingMode)
-   (java.time OffsetDateTime)
-   (java.time.format DateTimeFormatter)))
+   (java.math RoundingMode)))
 
 (defn- decimal
   "Duas casas fixas. Se for preciso arredondar, lança exceção: o valor deveria ter sido recusado antes."
   [value]
   (.toPlainString (.setScale (bigdec value) 2 RoundingMode/UNNECESSARY)))
-
-(defn- text [value]
-  (str/trim (str/replace value #"\r\n?" "\n")))
 
 (defn- optional
   "Elemento só quando há valor."
@@ -116,16 +111,14 @@
      [:cClassTrib tax-classification]
      (when operation-code [:gIBSCBS])]]])
 
-(def ^:private timestamp (DateTimeFormatter/ofPattern "yyyy-MM-dd'T'HH:mm:ssxxx"))
-
 (defn build-dps
   "`emission`: {:environment :series :number :issued-at (OffsetDateTime) :application}. O pedido já deve ter
   passado por `request/Schema` e `fiscal-problems`."
   [taxpayer {:keys [environment series number issued-at application] :as emission} request]
   [:DPS {:versao "1.02"}
    [:infDPS {:Id (dps-id/build taxpayer emission)}
-    [:tpAmb ({"production" "1" "homologation" "2"} environment)]
-    [:dhEmi (.format ^OffsetDateTime issued-at timestamp)]
+    [:tpAmb (layout/environment-code environment)]
+    [:dhEmi (layout/timestamp issued-at)]
     [:verAplic application]
     [:serie (str series)]
     [:nDPS (str number)]

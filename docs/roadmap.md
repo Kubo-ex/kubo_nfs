@@ -17,7 +17,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
 6. ✅ Domínio: montagem da DPS e validação no XSD, ID da DPS, máquina de estados. O que é emitido e as regras a confirmar: [specs/regras-da-dps.md](specs/regras-da-dps.md).
 7. ✅ Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin (emitir, consultar por DPS e por chave). Falta provar contra a Sefin real, com certificado de teste.
-8. `POST /v1/issuances`: ✅ emitir, consultar e baixar o XML. Falta cancelar.
+8. ✅ `POST /v1/issuances`: emitir, consultar, baixar o XML e cancelar. Falta provar contra a Sefin real, com certificado de teste.
 9. Webhooks HMAC + feed `/v1/events`.
 10. Especificação OpenAPI do `/v1`.
 

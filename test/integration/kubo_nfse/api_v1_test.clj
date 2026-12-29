@@ -223,5 +223,15 @@
                                                 (HttpResponse$BodyHandlers/ofString))]
               (is (= [200 "application/xml"] [(.statusCode response) (.orElse (.firstValue (.headers response) "content-type") nil)]))
               (is (= (String. ^bytes (:xml (first (vals @notes))) "UTF-8") (.body response))))
-            (is (= [404 404] (map :status [(request "GET" path other nil) (request "GET" (str path "/xml") other nil)]))))
+            (is (= [404 404] (map :status [(request "GET" path other nil) (request "GET" (str path "/xml") other nil)])))
+            (testing "cancelamento"
+              (let [cancel #(request "POST" (str path "/cancel") %1 %2)
+                    reason {:reason "issuance_error" :description "Valor informado errado"}]
+                (is (= 404 (:status (cancel other reason))))
+                (is (= 422 (:status (cancel api-key (assoc reason :description "curto")))))
+                (is (= [202 "cancel-requested"] ((juxt :status (comp :status :body)) (cancel api-key reason))))
+                (is (wait/until #(= "canceled" (get-in (shown) [:body :status]))))
+                (is (= "registered" (get-in (shown) [:body :cancellation :status])))
+                (is (= [202 "canceled"] ((juxt :status (comp :status :body)) (cancel api-key reason))) "repetir não é erro")
+                (is (= 404 (:status (request "GET" (str path "/cancellation/xml") other nil)))))))
           (finally (system/stop! worker)))))))

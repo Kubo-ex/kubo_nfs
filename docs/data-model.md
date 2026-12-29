@@ -8,7 +8,8 @@
 api_clients ─┬─< taxpayers ─┬─< certificates ─┬─< certificate_usage
              │              │                 └── certificate_secrets
              │              ├─< issuances ─┬─< issuance_events
-             │              │              └─< issuance_documents
+             │              │              ├─< issuance_documents
+             │              │              └─< cancellations
              │              ├─< capture_cursors
              │              └─< fiscal_documents
              └─< outbox_events
@@ -126,7 +127,7 @@ CREATE TABLE issuances (
   CHECK (status NOT IN ('authorized', 'cancel-requested', 'canceled', 'substituted') OR access_key IS NOT NULL)
 );
 CREATE INDEX issuances_unfinished ON issuances (updated_at)
-  WHERE status IN ('received', 'signed', 'sent', 'retrying');
+  WHERE status IN ('received', 'signed', 'sent', 'retrying', 'cancel-requested');
 CREATE TABLE issuance_events (
   id               bigserial PRIMARY KEY,
   issuance_id      uuid NOT NULL REFERENCES issuances (id),
@@ -141,11 +142,28 @@ CREATE INDEX issuance_events_issuance ON issuance_events (issuance_id, id);
 -- Provisório: os XMLs vão para o R2, cifrados, quando o ADR-0009 for implementado.
 CREATE TABLE issuance_documents (
   issuance_id      uuid NOT NULL REFERENCES issuances (id),
-  kind             text NOT NULL CHECK (kind IN ('dps', 'nfse')),
+  kind             text NOT NULL CHECK (kind IN ('dps', 'nfse', 'cancellation')),
   xml              bytea NOT NULL,
   created_at       timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (issuance_id, kind)
 );
+
+-- Uma linha por pedido: um cancelamento recusado pode ser pedido de novo.
+CREATE TABLE cancellations (
+  id               uuid PRIMARY KEY,
+  issuance_id      uuid NOT NULL REFERENCES issuances (id),
+  status           text NOT NULL DEFAULT 'requested'
+                     CHECK (status IN ('requested', 'registered', 'rejected', 'failed')),
+  reason           text NOT NULL CHECK (reason IN ('issuance_error', 'service_not_provided', 'other')),
+  description      text NOT NULL,
+  attempts         int NOT NULL DEFAULT 0, -- envios à Sefin
+  rejection        jsonb,                  -- mensagens da Sefin
+  failure_reason   text,
+  requested_at     timestamptz NOT NULL,
+  finished_at      timestamptz
+);
+CREATE UNIQUE INDEX cancellations_one_open ON cancellations (issuance_id) WHERE status = 'requested';
+CREATE INDEX cancellations_issuance ON cancellations (issuance_id, requested_at);
 
 -- Documentos fiscais (XML cifrado no Cloudflare R2, ADR-0009)
 CREATE TABLE fiscal_documents (

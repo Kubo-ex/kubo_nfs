@@ -13,9 +13,10 @@
                                                                :from   [:issuances]
                                                                :where  [:and
                                                                         [:in :status [[:inline "received"] [:inline "signed"]
-                                                                                      [:inline "sent"] [:inline "retrying"]]]
+                                                                                      [:inline "sent"] [:inline "retrying"]
+                                                                                      [:inline "cancel-requested"]]]
                                                                         [:< :updated-at [:- [:now] [:* idle-ms [:raw "interval '1 millisecond'"]]]]]})
-                           :when (schedule! ds (if (= "received" status) "sign_dps" "submit_dps") id)]
+                           :when (schedule! ds (case status "received" "sign_dps" "cancel-requested" "cancel_nfse" "submit_dps") id)]
                        (do (log/warn "Emissão retomada" (str id) status)
                            id)))]
     {:ok {:resumed resumed}}))

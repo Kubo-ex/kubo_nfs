@@ -3,7 +3,7 @@
    [kubo-nfse.platform.queue.enqueue :refer [enqueue!]]))
 
 (defn schedule!
-  "Agenda um passo da emissão (`sign_dps` ou `submit_dps`), sem repetir um que já esteja na fila."
+  "Agenda um passo da emissão (`sign_dps`, `submit_dps` ou `cancel_nfse`), sem repetir um que já esteja na fila."
   [connectable kind issuance-id]
   (enqueue! connectable {:kind       kind
                          :payload    {:issuance-id (str issuance-id)}

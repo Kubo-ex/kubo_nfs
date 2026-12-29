@@ -57,6 +57,15 @@ curl http://127.0.0.1:8080/v1/issuances \
 
 A resposta é `202`; o resultado sai em `GET /v1/issuances/{id}`, e o XML em `GET /v1/issuances/{id}/xml`. Repetir o pedido com a mesma `Idempotency-Key` não emite outra nota. Se a empresa já emite por outro sistema, envie uma `series` que ele não use.
 
+Para cancelar uma nota autorizada, envie o motivo (`issuance_error`, `service_not_provided` ou `other`) e uma descrição de 15 a 255 caracteres. O pedido vale para o ambiente em que ela foi emitida:
+
+```bash
+curl http://127.0.0.1:8080/v1/issuances/$ID/cancel \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "issuance_error", "description": "Valor informado errado"}'
+```
+
 **O worker fala com a Sefin de verdade**, também em desenvolvimento: com `production` e um certificado real, a nota tem valor fiscal.
 
 ## Regras do repositório

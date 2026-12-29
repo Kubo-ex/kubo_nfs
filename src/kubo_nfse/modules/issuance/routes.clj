@@ -1,8 +1,9 @@
 (ns kubo-nfse.modules.issuance.routes
   (:require
+   [kubo-nfse.modules.issuance.commands.request-cancellation :as request-cancellation]
    [kubo-nfse.modules.issuance.commands.request-issuance :as request-issuance]
+   [kubo-nfse.modules.issuance.queries.get-document :as get-document]
    [kubo-nfse.modules.issuance.queries.get-issuance :as get-issuance]
-   [kubo-nfse.modules.issuance.queries.get-nfse-xml :as get-nfse-xml]
    [kubo-nfse.platform.http.result-response :as result-response]
    [kubo-nfse.platform.http.wrap-environment :refer [wrap-environment]]))
 
@@ -12,7 +13,8 @@
    :taxpayer-not-found      [404 "Contribuinte não encontrado."]
    :no-signing-certificate  [409 "O contribuinte não tem um certificado válido que possa assinar."]
    :issuance-not-found      [404 "Emissão não encontrada."]
-   :nfse-not-available      [404 "A nota ainda não foi autorizada."]})
+   :issuance-not-authorized [409 "Só uma nota autorizada pode ser cancelada."]
+   :document-not-available  [404 "Este documento ainda não existe."]})
 
 (defn- request-new [deps]
   (fn [{:keys [api-client-id environment headers json]}]
@@ -33,9 +35,15 @@
   (fn [request]
     (result-response/build (get-issuance/execute deps (identifiers request)) 200 errors)))
 
-(defn- show-xml [deps]
+(defn- cancel [deps]
   (fn [request]
-    (let [result (get-nfse-xml/execute deps (identifiers request))]
+    (result-response/build (request-cancellation/execute deps (assoc (identifiers request)
+                                                                     :cancellation (:json request)))
+                           202 errors)))
+
+(defn- show-xml [deps kind]
+  (fn [request]
+    (let [result (get-document/execute deps (assoc (identifiers request) :kind kind))]
       (cond-> (result-response/build result 200 errors)
         (:ok result) (assoc :headers {"Content-Type" "application/xml"})))))
 
@@ -43,4 +51,6 @@
   [["/issuances" {:post {:handler    (request-new deps)
                          :middleware [wrap-environment]}}]
    ["/issuances/:id" {:get (show deps)}]
-   ["/issuances/:id/xml" {:get (show-xml deps)}]])
+   ["/issuances/:id/xml" {:get (show-xml deps "nfse")}]
+   ["/issuances/:id/cancel" {:post (cancel deps)}]
+   ["/issuances/:id/cancellation/xml" {:get (show-xml deps "cancellation")}]])

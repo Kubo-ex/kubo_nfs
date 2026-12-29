@@ -15,7 +15,7 @@ Página de documentação técnica (16/12/2026): produção tem **dois endpoints
 | Chave a partir da DPS | `GET /dps/{id}` | 🟢 idem |
 | DPS já virou nota? | `HEAD /dps/{id}` | 🟢 idem |
 | Registrar evento | `POST /nfse/{chaveAcesso}/eventos`, síncrono, XML do pedido assinado dentro do JSON | 🟢 idem, item 1.4 |
-| Listar eventos | `GET /nfse/{chave}/eventos[/{tipo}[/{seq}]]` | 🟢 idem |
+| Consultar evento | `GET /nfse/{chave}/eventos/{tipo}/{seq}` | 🟢 Swagger. As formas sem `{seq}` estão no manual, mas não no Swagger 🟡 |
 
 Hosts 🟢: `https://sefin.producaorestrita.nfse.gov.br/SefinNacional` (homologação) e `https://sefin.nfse.gov.br/SefinNacional` (produção).
 
@@ -32,6 +32,13 @@ Fonte do contrato: Swagger "API NFS-e - Sefin Nacional v1", que exige certificad
 | `GET /nfse/{chave}` | 200 / 404 | `chaveAcesso` e `nfseXmlGZipB64` / `erro` |
 
 Há relatos de `Codigo` e `Descricao` com maiúscula 🟡: lemos as chaves sem diferenciar.
+
+### Eventos
+- Registrar: corpo `{"pedidoRegistroEventoXmlGZipB64": "…"}`; `201` com `eventoXmlGZipB64`; `400` com `erro`.
+- Consultar: `200` com `eventoXmlGZipB64` segundo o Swagger; há relato de uma lista `eventos[].arquivoXml` 🟡. Lemos os dois formatos.
+- O cancelamento usa sempre a sequência 1: só acontece uma vez por nota 🟢.
+- `E0840` 🟡: já existe evento vinculado à nota. Não dependemos do código: toda recusa leva à consulta do evento.
+- 🔴 Prazo para cancelar: varia por município e não está publicado num só lugar. Quem recusa é a Sefin.
 
 ### Conexão
 - mTLS com o A1. Os servidores usam TLS 1.2 e certificados em que o JDK já confia 🟢.

@@ -8,8 +8,8 @@
    [kubo-nfse.modules.issuance.commands.resume-issuances :as resume-issuances]
    [kubo-nfse.modules.issuance.commands.sign-dps :as sign-dps]
    [kubo-nfse.modules.issuance.commands.submit-dps :as submit-dps]
+   [kubo-nfse.modules.issuance.queries.get-document :as get-document]
    [kubo-nfse.modules.issuance.queries.get-issuance :as get-issuance]
-   [kubo-nfse.modules.issuance.queries.get-nfse-xml :as get-nfse-xml]
    [kubo-nfse.modules.taxpayers.commands.update-taxpayer :as update-taxpayer]
    [kubo-nfse.platform.db.jsonb :as jsonb]
    [kubo-nfse.platform.db.query :as query]
@@ -67,13 +67,13 @@
       (let [owner (issuer/create! *ds*)
             id    (new-issuance! owner :request full-request)]
         (is (= "received" (:status (shown owner id))))
-        (is (= {:error {:code :nfse-not-available}} (get-nfse-xml/execute {:ds *ds*} (assoc owner :issuance-id id))))
+        (is (= {:error {:code :document-not-available}} (get-document/execute {:ds *ds*} (assoc owner :issuance-id id :kind "nfse"))))
         (sign! id)
         (submit! sefin id)
         (let [{:keys [status access-key nfse-number number]} (shown owner id)
               note (first (vals @(:notes sefin)))]
           (is (= ["authorized" "77" 1 (:access-key note)] [status nfse-number number access-key]))
-          (is (= (seq (:xml note)) (seq (:ok (get-nfse-xml/execute {:ds *ds*} (assoc owner :issuance-id id))))))
+          (is (= (seq (:xml note)) (seq (:ok (get-document/execute {:ds *ds*} (assoc owner :issuance-id id :kind "nfse"))))))
           (is (= ["received" "signed" "sent" "authorized"] (history)))
           (is (= [["issuance.authorized" {:access_key access-key :nfse_number "77"}]] (notifications))))
         (testing "jobs repetidos não fazem nada"

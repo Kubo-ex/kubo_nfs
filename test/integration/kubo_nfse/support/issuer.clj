@@ -45,7 +45,8 @@
   (let [dps    (str/replace-first (String. ^bytes dps-xml "UTF-8") #"^<\?xml[^>]*\?>" "")
         dps-id (second (re-find #"Id=\"(DPS[^\"]+)\"" dps))]
     {:dps-id     dps-id
-     :access-key (str "35503082" (subs dps-id 3))
+     :access-key ;; município, ambiente, tipo e documento, série e número: 50 posições, no padrão do XSD
+     (str (subs dps-id 3 10) "2" (subs dps-id 10 25) (subs dps-id 25) "0000000")
      :xml        (.getBytes (str "<NFSe xmlns=\"http://www.sped.fazenda.gov.br/nfse\"><infNFSe><nNFSe>77</nNFSe>"
                                  dps "</infNFSe></NFSe>") "UTF-8")}))
 
@@ -55,13 +56,35 @@
 (defn refusal [code]
   {:status 400 :body (json/write-str {:erros [{:codigo code :descricao "Motivo"}]})})
 
-(defn- respond [notes {:keys [method path] request-body :body}]
+(defn event
+  "Evento de cancelamento fictício, com o pedido dentro."
+  [request-xml]
+  (.getBytes (str "<evento>" (str/replace-first (String. ^bytes request-xml "UTF-8") #"^<\?xml[^>]*\?>" "") "</evento>") "UTF-8"))
+
+(defn- event-body [xml]
+  (json/write-str {:tipoAmbiente 2 :eventoXmlGZipB64 (payload/encode xml)}))
+
+(defn- respond-event [notes {:keys [method path] request-body :body}]
+  (let [access-key (nth (str/split path #"/") 3)
+        dps-id     (some (fn [[k v]] (when (= access-key (:access-key v)) k)) @notes)
+        existing   (get-in @notes [dps-id :event])]
+    (cond
+      (= "GET" method) (if existing
+                         {:status 200 :body (event-body existing)}
+                         {:status 404 :body "{\"erro\":{\"codigo\":\"E404\"}}"})
+      existing         {:status 400 :body "{\"erro\":{\"codigo\":\"E0840\",\"descricao\":\"Evento já vinculado\"}}"}
+      :else            (let [xml (event (payload/decode (get (json/read-str request-body) "pedidoRegistroEventoXmlGZipB64")))]
+                         (swap! notes assoc-in [dps-id :event] xml)
+                         {:status 201 :body (event-body xml)}))))
+
+(defn- respond [notes {:keys [method path] request-body :body :as request}]
   (let [id    (last (str/split path #"/"))
         found (fn [k] (first (filter #(= id (k %)) (vals @notes))))
         lookup (fn [k] (if-let [existing (found k)]
                          {:status 200 :body (body existing)}
                          {:status 404 :body "{\"erro\":{\"codigo\":\"E404\"}}"}))]
     (cond
+      (str/includes? path "/eventos") (respond-event notes request)
       (= "POST" method)              (let [{:keys [dps-id] :as new-note}
                                            (note (payload/decode (get (json/read-str request-body) "dpsXmlGZipB64")))]
                                        (if (@notes dps-id)

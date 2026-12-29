@@ -3,7 +3,8 @@
   gravado no repositório."
   (:require
    [clojure.java.io :as io]
-   [clojure.java.shell :as shell])
+   [clojure.java.shell :as shell]
+   [kubo-nfse.platform.crypto.pkcs12 :as pkcs12])
   (:import
    (java.nio.file Files)
    (java.util HexFormat)))
@@ -24,9 +25,9 @@
                           (other-name 1 (str "01011980" cpf "00000000000"))))))
 
 (def create
-  "Bytes de um .pfx. Opções: :cnpj ou :cpf, :name, :start (deslocamento do keytool) e :days."
+  "Bytes de um .pfx. Opções: :cnpj ou :cpf, :server? (localhost), :name, :start (deslocamento do keytool) e :days."
   (memoize
-   (fn [{:keys [cnpj cpf name start days] :or {name "EMPRESA FICTICIA" start "-1d" days 30} :as options}]
+   (fn [{:keys [cnpj cpf server? name start days] :or {name "EMPRESA FICTICIA" start "-1d" days 30} :as options}]
      (let [directory (.toFile (Files/createTempDirectory "kubo-pfx" (make-array java.nio.file.attribute.FileAttribute 0)))
            file      (io/file directory "teste.pfx")
            {:keys [exit out err]}
@@ -35,9 +36,16 @@
                   "-genkeypair" "-alias" "titular" "-keyalg" "RSA" "-keysize" "2048"
                   "-dname" (str "CN=" name) "-startdate" start "-validity" (str days)
                   "-storetype" "PKCS12" "-storepass" password "-keystore" (str file)
-                  (when (or cnpj cpf) ["-ext" (str "2.5.29.17=" (alternative-name options))]))]
+                  (cond
+                    server?       ["-ext" "SAN=dns:localhost"]
+                    (or cnpj cpf) ["-ext" (str "2.5.29.17=" (alternative-name options))]))]
        (when-not (zero? exit)
          (throw (ex-info (str "keytool falhou: " out err) {})))
        (try
          (Files/readAllBytes (.toPath file))
          (finally (.delete file) (.delete directory)))))))
+
+(defn open
+  "Certificado aberto, como o cofre entrega: {:private-key Secret :chain […]}."
+  [options]
+  (:ok (pkcs12/read-pfx (create options) (.toCharArray ^String password))))

@@ -23,4 +23,11 @@ Não estão no XSD. Projetos open source que já emitem em produção restrita u
 
 Fontes não oficiais: [heviane/nfse-nacional-api #6](https://github.com/heviane/nfse-nacional-api/issues/6), [cassao29/nfse-br #53](https://github.com/cassao29/nfse-br/pull/53), [MHaas22/Ferramentas #14](https://github.com/MHaas22/Ferramentas/pull/14).
 
-**Como confirmar:** primeira emissão em homologação com certificado de teste (Marco 1, passo 7). O código deixa algoritmo e canonicalização como constantes num único lugar.
+**Como confirmar:** primeira emissão em homologação com certificado de teste (Marco 1, passo 7). O código deixa algoritmo e canonicalização como constantes num único lugar, `platform/xml/sign.clj`.
+
+## Como assinamos
+- Só o certificado do titular vai em `KeyInfo/X509Data`, sem a cadeia 🟡.
+- O XML é serializado e relido antes de assinar: no DOM montado em memória faltam as declarações de namespace que entram no cálculo.
+- `SignatureValue` e `X509Certificate` saem em uma linha só; o JDK os quebraria com `&#13;`.
+- Depois de assinado, o XML é guardado e enviado como está: reformatar invalida a assinatura.
+- Conferido em 2026-12-29 também com `xmllint` e `openssl`, fora do JDK 🟢.

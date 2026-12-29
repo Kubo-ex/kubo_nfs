@@ -111,7 +111,7 @@
     (is (= {:document ["CPF ou CNPJ inválido"]} (details (assoc taxpayer :document ""))))
     (is (= {:document ["CPF ou CNPJ inválido"]} (details (assoc taxpayer :document 123))))
     (is (= {:apelido ["campo desconhecido"]} (details (assoc taxpayer :apelido "x"))))
-    (is (= {:legal_name ["texto de 1 a 300 caracteres"]} (details (assoc taxpayer :legal_name "  "))))
+    (is (= {:legal_name ["texto de 1 a 300 caracteres, sem caracteres de controle"]} (details (assoc taxpayer :legal_name "  "))))
     (is (= [:simples_nacional] (keys (details (assoc taxpayer :simples_nacional "sim")))))))
 
 (deftest production-taxpayers-need-a-production-instance

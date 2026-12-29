@@ -15,7 +15,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 3. ✅ Clientes de API (chave por hash, criados no servidor com `create-client`) e contribuintes.
 4. Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro.
 5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
-6. Domínio: montagem e validação da DPS, ID da DPS, máquina de estados.
+6. ✅ Domínio: montagem da DPS e validação no XSD, ID da DPS, máquina de estados. O que é emitido e as regras a confirmar: [specs/regras-da-dps.md](specs/regras-da-dps.md).
 7. Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin.
 8. `POST /v1/issuances` → emitir, consultar, cancelar em homologação.
 9. Webhooks HMAC + feed `/v1/events`.

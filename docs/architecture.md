@@ -41,6 +41,7 @@ kubo_nfse/
 │   │   └── monitoring/      # /health e sinal de vida do worker
 │   │       └── (cada módulo: domain/ commands/ queries/ db/ routes.clj jobs.clj)
 │   ├── integrations/{sefin,adn,r2}/
+│   ├── shared/              # regras puras usadas por mais de um módulo (CPF/CNPJ, campos)
 │   └── platform/{db,queue,outbox,http,crypto,xml}/ · scheduler.clj · secret.clj
 ├── test/{unit,integration,fixtures}/   # espelham src/
 └── docs/

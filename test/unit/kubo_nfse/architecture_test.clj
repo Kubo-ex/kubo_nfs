@@ -17,22 +17,26 @@
         "modules"      {:area :modules :unit unit :layer (keyword layer)}
         "integrations" {:area :integrations :unit unit}
         "platform"     {:area :platform}
+        "shared"       {:area :shared}
         {:area :root}))))
 
 (defn- allowed? [from to]
   (let [same-unit? (= (:unit from) (:unit to))
         own        (fn [& layers]
                      (and (= :modules (:area to)) same-unit? (contains? (set layers) (:layer to))))
-        platform?  (= :platform (:area to))]
+        platform?  (= :platform (:area to))
+        shared?    (= :shared (:area to))]
     (case (:area from)
       :root         true
+      :shared       (= :shared (:area to))
       :platform     platform?
-      :integrations (or platform? (and (= :integrations (:area to)) same-unit?))
+      :integrations (or platform? shared? (and (= :integrations (:area to)) same-unit?))
       :modules
       (case (:layer from)
-        :domain              (own :domain)
-        :db                  (or platform? (own :domain :db))
+        :domain              (or shared? (own :domain))
+        :db                  (or platform? shared? (own :domain :db))
         (:commands :queries) (or platform?
+                                 shared?
                                  (= :integrations (:area to))
                                  (own :domain :db)
                                  (and (= :modules (:area to)) (= :queries (:layer to))))
@@ -40,7 +44,7 @@
         false))))
 
 (def ^:private io-libraries
-  "Bibliotecas de I/O que o domínio não pode usar."
+  "Bibliotecas de I/O que o código puro (domínio e `shared`) não pode usar."
   #"^(next\.jdbc|honey\.sql|migratus|ring|reitit|clojure\.java|clojure\.tools\.logging).*")
 
 (defn- violation [from to]
@@ -50,8 +54,8 @@
       (and target (not (allowed? source target)))
       (str from " não pode usar " to)
 
-      (and (= :domain (:layer source)) (re-matches io-libraries (str to)))
-      (str from " é domínio e não pode usar " to))))
+      (and (or (= :domain (:layer source)) (= :shared (:area source))) (re-matches io-libraries (str to)))
+      (str from " é puro e não pode usar " to))))
 
 (defn- dependencies [ns-form]
   (for [clause ns-form
@@ -99,7 +103,10 @@
               [kubo-nfse.modules.a.routes kubo-nfse.modules.b.commands.y]
               [kubo-nfse.integrations.sefin.x kubo-nfse.integrations.adn.y]
               [kubo-nfse.platform.db.query kubo-nfse.modules.a.queries.y]
-              [kubo-nfse.platform.db.query kubo-nfse.config]]]
+              [kubo-nfse.platform.db.query kubo-nfse.config]
+              [kubo-nfse.platform.db.query kubo-nfse.shared.x]
+              [kubo-nfse.shared.x kubo-nfse.platform.db.query]
+              [kubo-nfse.shared.x next.jdbc]]]
       (is (some? (violation from to)) (str from " -> " to))))
   (testing "permitido"
     (doseq [[from to]
@@ -108,5 +115,6 @@
               [kubo-nfse.modules.a.commands.x kubo-nfse.integrations.sefin.y]
               [kubo-nfse.modules.a.jobs kubo-nfse.modules.a.commands.y]
               [kubo-nfse.modules.a.domain.x clojure.string]
+              [kubo-nfse.modules.a.domain.x kubo-nfse.shared.y]
               [kubo-nfse.system kubo-nfse.modules.a.routes]]]
       (is (nil? (violation from to)) (str from " -> " to)))))

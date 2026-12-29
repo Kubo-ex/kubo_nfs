@@ -28,6 +28,7 @@ src/kubo_nfse/
 │   ├── routes.clj    # HTTP → comando ou consulta
 │   └── jobs.clj      # job → comando
 ├── integrations/<sistema>/                # sefin, adn, r2
+├── shared/                                # funções puras usadas pelo domínio de mais de um módulo (CPF/CNPJ)
 └── platform/                              # banco, fila, HTTP, criptografia, XML: sem regra de negócio
 ```
 
@@ -56,12 +57,13 @@ Contrato de todo comando e consulta: `(execute deps input)`, onde `deps` traz as
 
 | De | Pode usar |
 |---|---|
-| `domain` | `domain` do mesmo módulo |
-| `db` | `domain` e `db` do mesmo módulo, `platform` |
-| `commands` | `domain` e `db` do mesmo módulo, `queries` de qualquer módulo, `integrations`, `platform` |
+| `domain` | `domain` do mesmo módulo, `shared` |
+| `db` | `domain` e `db` do mesmo módulo, `shared`, `platform` |
+| `commands` | `domain` e `db` do mesmo módulo, `queries` de qualquer módulo, `integrations`, `shared`, `platform` |
 | `queries` | o mesmo que `commands` |
 | `routes`, `jobs` | `commands` e `queries` do mesmo módulo, `platform` |
-| `integrations/x` | a própria integração, `platform` |
+| `integrations/x` | a própria integração, `shared`, `platform` |
+| `shared` | `shared` |
 | `platform` | `platform` |
 | `main`, `cli`, `system`, `config` | tudo |
 
@@ -69,6 +71,9 @@ Contrato de todo comando e consulta: `(execute deps input)`, onde `deps` traz as
 
 ### Mantido do ADR-0002
 Dois processos a partir do mesmo código (`api` sem a chave mestra dos certificados, `worker` com ela), nenhuma camada genérica de "service", testes unitários sem banco e testes de integração com Postgres real e servidores falsos da Sefin/ADN.
+
+### Emenda de 2026-12-29: `shared/`
+A emissão precisa validar o CPF/CNPJ do tomador com a mesma regra do cadastro de contribuintes, e um domínio não pode usar o de outro módulo. `shared/` guarda essas regras: só funções puras, sem I/O, e só o que **dois ou mais** módulos já usam. Se crescer, é sinal de que falta um módulo.
 
 ## Consequências
 - ➕ A lista de arquivos de um módulo conta o que ele faz.

@@ -1,8 +1,8 @@
-(ns kubo-nfse.modules.taxpayers.domain.document-test
+(ns kubo-nfse.shared.document-test
   "Documentos fictícios, com dígitos verificadores válidos."
   (:require
    [clojure.test :refer [deftest is]]
-   [kubo-nfse.modules.taxpayers.domain.document :as document]))
+   [kubo-nfse.shared.document :as document]))
 
 (deftest normalize
   (is (= "12ABC34501DE35" (document/normalize " 12.abc.345/01de-35 ")))

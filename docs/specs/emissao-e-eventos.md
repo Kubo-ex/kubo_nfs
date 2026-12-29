@@ -42,6 +42,9 @@ O autor do pedido (`CNPJAutor` ou `CPFAutor`) é quem figura na nota. O XSD diz 
 - 🔴 Significado de cada `indRepresentacao` e como a procuração é cadastrada: não publicados.
 - **Por que importa:** se o Kubo puder emitir como procurador com um único certificado próprio, a custódia do A1 de cada cliente (ADR-0007) deixa de ser obrigatória. Acompanhar; não muda o Marco 1.
 
-## Campos novos da 1.02 que afetam o domínio 🟢
-- `finNFSe` (finalidade: 0 normal, 1 e 2 notas de ajuste) com `tpNFSeDebito` / `tpNFSeCredito` e grupo `gIBSCBSAjuste`.
-- `regApIBSCBSSN`: regime de apuração de IBS/CBS para optantes do Simples. Liga direto à tese B do Kubo (Simples puro × híbrido).
+## Campos da NT 009 que ainda não existem no XSD 🟢
+A nota técnica descreve campos que **não estão no pacote 20261208** (conferido em 2026-12-29); o XSD é o que vale para emitir:
+- `finNFSe` 1 e 2 (notas de crédito e débito), `tpNFSeDebito`, `tpNFSeCredito`, `gIBSCBSAjuste`. O XSD só aceita `finNFSe = 0`.
+- `opSimpNac = 4` (optante pendente), `regApIBSCBSSN` (IBS/CBS pelo Simples ou pelo regime regular) e `cAtvSN`. Fontes não oficiais citam uma "Release 4", ainda sem XSD e com data incerta 🟡.
+
+**Por que importa:** `regApIBSCBSSN` é a escolha Simples puro × híbrido (tese B do Kubo). Até o XSD novo sair, a nota não informa essa opção. Acompanhar o portal.

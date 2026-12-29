@@ -1,21 +1,20 @@
 (ns kubo-nfse.modules.taxpayers.commands.register-taxpayer
   (:require
-   [kubo-nfse.modules.taxpayers.domain.document :as document]
    [kubo-nfse.modules.taxpayers.domain.fields :as fields]
    [kubo-nfse.platform.db.query :as query]
-   [kubo-nfse.platform.validation :as validation]))
+   [kubo-nfse.platform.validation :as validation]
+   [kubo-nfse.shared.document :as document]
+   [kubo-nfse.shared.field :as field]))
 
 (def ^:private Input
   [:map {:closed true}
-   [:document [:fn {:error/message "CPF ou CNPJ inválido"}
-               #(and (string? %) (document/kind (document/normalize %)))]]
+   [:document field/cpf-or-cnpj]
    [:legal-name (:legal-name fields/schemas)]
    [:municipality-code (:municipality-code fields/schemas)]
    [:municipal-registration {:optional true} (:municipal-registration fields/schemas)]
    [:simples-nacional (:simples-nacional fields/schemas)]
    [:special-tax-regime {:optional true} (:special-tax-regime fields/schemas)]
-   [:environment [:enum {:error/message "use um destes valores: homologation, production"}
-                  "homologation" "production"]]])
+   [:environment (field/one-of "homologation" "production")]])
 
 (defn- insert! [ds api-client-id input]
   (let [document (document/normalize (:document input))]

@@ -1,4 +1,4 @@
-(ns kubo-nfse.modules.taxpayers.domain.document
+(ns kubo-nfse.shared.document
   "CPF e CNPJ, inclusive o CNPJ alfanumérico (NT009)."
   (:require
    [clojure.string :as str]))

@@ -9,6 +9,7 @@ Registro do que foi conferido nas fontes oficiais antes de escrever código. Cad
 | [identificadores.md](identificadores.md) | ID da DPS, chave e ID da NFS-e, IDs de eventos, CNPJ alfanumérico |
 | [assinatura.md](assinatura.md) | XMLDSig: onde fica, algoritmos |
 | [emissao-e-eventos.md](emissao-e-eventos.md) | API da Sefin Nacional, versões do leiaute, eventos |
+| [regras-da-dps.md](regras-da-dps.md) | Regras de preenchimento da DPS: o que emitimos e o que falta confirmar |
 | [captura-adn.md](captura-adn.md) | Distribuição por NSU no ADN |
 | [danfse.md](danfse.md) | PDF da nota (DANFSe) |
 | [r2.md](r2.md) | Cloudflare R2 |

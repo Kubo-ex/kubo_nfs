@@ -11,6 +11,7 @@
    [kubo-nfse.platform.secret :as secret]
    [kubo-nfse.support.custody :as custody]
    [kubo-nfse.support.database :as database :refer [*ds*]]
+   [kubo-nfse.support.issuer :as issuer]
    [kubo-nfse.support.pfx :as pfx]
    [kubo-nfse.support.wait :as wait]
    [kubo-nfse.system :as system])
@@ -176,3 +177,51 @@
           (is (= 422 (:status response)) (pr-str change))
           (is (not (str/includes? (pr-str response) pfx/password)))))
       (finally (system/stop! worker)))))
+
+(defn- send-issuance [api-key headers body]
+  (let [builder  (reduce-kv #(.header ^java.net.http.HttpRequest$Builder %1 %2 %3)
+                            (HttpRequest/newBuilder (URI. (str *base-url* "/v1/issuances")))
+                            (merge {"Authorization" (str "Bearer " api-key) "Content-Type" "application/json"} headers))
+        response ^HttpResponse (.send (HttpClient/newHttpClient)
+                                      (.build (.POST builder (HttpRequest$BodyPublishers/ofString (json/write-str body))))
+                                      (HttpResponse$BodyHandlers/ofString))]
+    {:status (.statusCode response) :body (json/read-str (.body response) :key-fn keyword)}))
+
+(deftest issuances
+  (issuer/with-sefin *ds*
+    (fn [{:keys [deps notes]}]
+      (let [{:keys [api-key taxpayer-id]} (update (issuer/create! *ds*) :api-key secret/reveal)
+            other   (:api-key (create-client!))
+            headers {"Idempotency-Key" "pedido-1" "Kubo-Environment" "homologation"}
+            body    {:taxpayer_id     (str taxpayer-id)
+                     :competence_date "2026-12-29"
+                     :service         {:national_tax_code "010101" :description "Desenvolvimento" :municipality_code "3550308"}
+                     :amounts         {:service 1500.5}
+                     :iss             {:taxation "taxable"}}
+            worker  (system/start! :worker {:certificates (custody/worker-config)
+                                            :sefin        (:sefin deps)
+                                            :db           database/*config*
+                                            :worker       {:id "teste" :heartbeat-interval-ms 1000 :concurrency 2
+                                                           :poll-interval-ms 50 :lock-timeout-ms 60000}})]
+        (try
+          (testing "cabeçalhos obrigatórios"
+            (is (= "invalid_environment" (code (send-issuance api-key (dissoc headers "Kubo-Environment") body))))
+            (is (= "invalid_idempotency_key" (code (send-issuance api-key (dissoc headers "Idempotency-Key") body)))))
+          (is (= 404 (:status (send-issuance other headers body))) "contribuinte de outro cliente")
+          (is (= 422 (:status (send-issuance api-key headers (assoc body :desconhecido 1)))))
+          (let [{:keys [status body]} (send-issuance api-key headers body)
+                path  (str "/v1/issuances/" (:id body))
+                shown #(request "GET" path api-key nil)]
+            (is (= [202 "received" "homologation"] [status (:status body) (:environment body)]))
+            (is (wait/until #(= "authorized" (get-in (shown) [:body :status]))))
+            (is (= 409 (:status (send-issuance api-key headers {:taxpayer_id     (str taxpayer-id) :competence_date "2026-12-28"
+                                                                :service         {:national_tax_code "010101" :description "Outro" :municipality_code "3550308"}
+                                                                :amounts         {:service 1} :iss {:taxation "taxable"}}))))
+            (let [response ^HttpResponse (.send (HttpClient/newHttpClient)
+                                                (.build (.header (HttpRequest/newBuilder (URI. (str *base-url* path "/xml")))
+                                                                 "Authorization" (str "Bearer " api-key)))
+                                                (HttpResponse$BodyHandlers/ofString))]
+              (is (= [200 "application/xml"] [(.statusCode response) (.orElse (.firstValue (.headers response) "content-type") nil)]))
+              (is (= (String. ^bytes (:xml (first (vals @notes))) "UTF-8") (.body response))))
+            (is (= [404 404] (map :status [(request "GET" path other nil) (request "GET" (str path "/xml") other nil)]))))
+          (finally (system/stop! worker)))))))

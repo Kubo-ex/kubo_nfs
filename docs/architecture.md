@@ -64,28 +64,40 @@ Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platfo
 
 ## Fluxo de emissão
 
-1. `POST /v1/issuances` com `Idempotency-Key` e `Kubo-Environment` → `issuance/commands/request_issuance.clj`:
-   valida a entrada (malli), reserva o número da DPS (`dps_counters` com lock), grava `issuances` (status `received`), `issuance_events`, `outbox_events` e enfileira `send_dps` — **numa transação**. Responde `202` com o id.
-2. Worker, `issuance/commands/send_dps.clj`, em passos separados e sem transação aberta durante chamadas externas:
-   1. decifra o A1 (auditoria em `certificate_usage`), monta a DPS (`domain/build_dps`), valida no XSD, assina (`platform/xml`), cifra e grava o XML no R2 → transação: `signed`;
-   2. transação: `sent` (intenção de envio registrada **antes** da chamada);
-   3. envia à Sefin (gzip+base64 em JSON, mTLS 🟡);
-   4. transação: grava o resultado. Um job que recomeça em `sent` consulta a DPS antes de reenviar.
-3. Resposta da Sefin:
-   - autorizada → guarda o XML da NFS-e, `chave_acesso`, `numero_nfse` → `authorized` + evento `issuance.authorized`;
-   - rejeitada → `rejected` com códigos e mensagens + `issuance.rejected`;
-   - falha de rede/timeout → **consulta a DPS antes de reenviar** (`HEAD /dps/{id}`; se existir, `GET /dps/{id}` devolve a chave) (nunca duplicar) → retry com espera exponencial; após o limite → `failed`.
-4. Cancelamento: `POST /v1/issuances/{id}/cancel` → job envia o evento de cancelamento assinado 🟡 → `canceled`.
-5. Substituição: nova emissão que referencia a nota substituída 🟡 → a original vira `substituted`.
+1. **Pedido** (`request_issuance`, na api): `POST /v1/issuances` com `Idempotency-Key` e `Kubo-Environment`. Valida o formato, as regras fiscais e se há certificado que possa assinar; numa transação, reserva o número da DPS, grava a emissão (`received`) com uma cópia dos dados do contribuinte e agenda `sign_dps`. Responde `202`.
+2. **Assinatura** (`sign_dps`, no worker): monta a DPS, confere no XSD, assina e guarda o XML → `signed`, e agenda `submit_dps`.
+3. **Envio** (`submit_dps`, no worker): grava `sent` **antes** da chamada, envia e grava o resultado.
+
+| Resposta da Sefin | Resultado |
+|---|---|
+| Nota gerada | `authorized`, XML guardado, evento `issuance.authorized` |
+| Recusa com motivos | `rejected`, evento `issuance.rejected` |
+| Certificado recusado ou ausente no primeiro envio | `failed`, evento `issuance.failed` |
+| Sem resposta segura (timeout, 500, queda) | `retrying`: a fila tenta de novo |
+
+**A nota nunca é duplicada nem abandonada:**
+- Todo envio que não seja o primeiro consulta a Sefin pela DPS antes. Só reenvia se ela afirmar que não há nota.
+- Uma nota encontrada só é aceita se tiver saído desta DPS. Se for de outro sistema que usou a mesma série e número, a emissão é recusada com `dps_number_taken`.
+- Um resultado desconhecido **nunca vira `failed`**: seria dizer ao cliente que não há nota quando pode haver. A emissão fica em `retrying`; se as tentativas do job acabarem, `resume_issuances` agenda outro a cada 5 minutos.
+
+**Idempotência:** a mesma chave com o mesmo pedido devolve a emissão existente; com um pedido diferente, `409`. A chave vale por cliente e ambiente.
+
+**Numeração:** por documento, ambiente e série, porque é assim que a Sefin identifica a DPS. Dois clientes de API com a mesma empresa compartilham a sequência. A série padrão é 1; quem já emite por outro sistema deve enviar outra em `series`. Uma emissão recusada não devolve o número.
+
+**Provisório:** até o ADR-0009 ser implementado, os XMLs ficam no Postgres, em `issuance_documents`, sem cifra própria, assim como os demais dados do pedido.
+
+Cancelamento (`POST /v1/issuances/{id}/cancel`) e substituição ainda não existem.
 
 ## Máquina de estados da emissão
 
 ```
-received → signed → sent ──► authorized ──► cancel_requested ──► canceled
-                      │           │
-                      │           └──► substituted
-                      ├──► rejected            (final)
-                      └──► retrying ──► sent | failed (final)
+received → signed → sent ──► authorized ──► cancel-requested ──► canceled
+   │         │       │ ▲           │
+   │         │       │ │           └──► substituted
+   │         │       ├─┼──► rejected   (final)
+   │         │       ▼ │
+   │         │     retrying
+   └─────────┴───────┴──► failed        (final: certamente não há nota)
 ```
 
 Transições permitidas ficam em `modules/issuance/domain/state.clj`; qualquer outra lança erro.

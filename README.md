@@ -37,6 +37,28 @@ O Makefile carrega os env files sozinho. Uma variável já definida no terminal 
 
 Nenhum deles vai para o repositório. **Guarde uma cópia de `.env.worker` fora do servidor**: sem a chave mestra, os certificados guardados não abrem mais. Todas as variáveis estão em [`resources/config.edn`](resources/config.edn).
 
+## Emitir uma nota
+O contribuinte precisa estar cadastrado e ter um certificado ativo com `can_sign`.
+
+```bash
+curl http://127.0.0.1:8080/v1/issuances \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Kubo-Environment: homologation" \
+  -H "Idempotency-Key: pedido-123" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "taxpayer_id": "…",
+    "competence_date": "2026-12-29",
+    "service": {"national_tax_code": "010101", "description": "Desenvolvimento de software", "municipality_code": "3550308"},
+    "amounts": {"service": 1500.50},
+    "iss": {"taxation": "taxable"}
+  }'
+```
+
+A resposta é `202`; o resultado sai em `GET /v1/issuances/{id}`, e o XML em `GET /v1/issuances/{id}/xml`. Repetir o pedido com a mesma `Idempotency-Key` não emite outra nota. Se a empresa já emite por outro sistema, envie uma `series` que ele não use.
+
+**O worker fala com a Sefin de verdade**, também em desenvolvimento: com `production` e um certificado real, a nota tem valor fiscal.
+
 ## Regras do repositório
 - Nenhum segredo, certificado ou XML real de contribuinte no repositório: apenas fixtures anonimizadas.
 - Mensagens de commit seguem o padrão de [`AGENTS.md`](AGENTS.md), para pessoas e agentes de IA.

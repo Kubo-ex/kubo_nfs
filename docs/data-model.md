@@ -7,12 +7,12 @@
 ```
 api_clients ─┬─< taxpayers ─┬─< certificates ─┬─< certificate_usage
              │              │                 └── certificate_secrets
-             │              ├─< dps_counters
-             │              ├─< issuances ─< issuance_events
+             │              ├─< issuances ─┬─< issuance_events
+             │              │              └─< issuance_documents
              │              ├─< capture_cursors
              │              └─< fiscal_documents
              └─< outbox_events
-jobs · municipalities
+jobs · dps_counters · municipalities
 ```
 
 ## Esquema (rascunho SQL)
@@ -87,51 +87,64 @@ CREATE TABLE certificate_usage (
 CREATE INDEX certificate_usage_certificate ON certificate_usage (certificate_id, id);
 -- Um gatilho recusa UPDATE, DELETE e TRUNCATE em certificate_usage.
 
--- Numeração da DPS
-CREATE TABLE dps_counters (
-  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
-  environment           text NOT NULL,      -- homologation | production (ADR-0012)
-  series                text NOT NULL,      -- formato do leiaute 🟡
-  last_number           bigint NOT NULL DEFAULT 0,
-  PRIMARY KEY (taxpayer_id, environment, series)
-);
-
 -- Emissões
-CREATE TABLE issuances (
-  id                    uuid PRIMARY KEY,
-  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
-  api_client_id         uuid NOT NULL REFERENCES api_clients(id),
-  environment           text NOT NULL CHECK (environment IN ('homologation','production')),
-  idempotency_key       text NOT NULL,
-  dps_id                char(45) NOT NULL,   -- 🟢 "DPS"+42, ver docs/specs/identificadores.md
-  series                char(5) NOT NULL,   -- 5 dígitos
-  number                bigint NOT NULL,
-  status                text NOT NULL,
-  input                 jsonb NOT NULL,     -- requisição normalizada
-  competence_date       date NOT NULL,
-  service_amount        numeric(15,2) NOT NULL,
-  access_key            char(50) UNIQUE,    -- chave da NFS-e 🟢 50 posições alfanuméricas
-  nfse_number           text,
-  rejection             jsonb,              -- códigos e mensagens da Sefin
-  attempts              int NOT NULL DEFAULT 0,
-  authorized_at         timestamptz,
-  substitutes_id        uuid REFERENCES issuances(id),
-  created_at            timestamptz NOT NULL DEFAULT now(),
-  updated_at            timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (api_client_id, environment, idempotency_key),
-  UNIQUE (taxpayer_id, environment, series, number),
-  UNIQUE (environment, dps_id)
+-- Por documento, e não por contribuinte: a Sefin identifica a DPS por documento, série e número, e a
+-- mesma empresa pode estar cadastrada por dois clientes de API.
+CREATE TABLE dps_counters (
+  environment      text NOT NULL,
+  document         text NOT NULL,
+  series           int NOT NULL,
+  last_number      bigint NOT NULL,
+  PRIMARY KEY (environment, document, series)
 );
-CREATE INDEX issuances_status ON issuances (status) WHERE status IN ('received','signed','sent','retrying','cancel_requested');
-
--- Histórico da emissão (só inserção)
+CREATE TABLE issuances (
+  id               uuid PRIMARY KEY,
+  api_client_id    uuid NOT NULL REFERENCES api_clients (id),
+  taxpayer_id      uuid NOT NULL REFERENCES taxpayers (id),
+  environment      text NOT NULL CHECK (environment IN ('homologation', 'production')),
+  idempotency_key  text NOT NULL,
+  status           text NOT NULL CHECK (status IN (
+                     'received', 'signed', 'sent', 'retrying', 'authorized', 'rejected', 'failed',
+                     'cancel-requested', 'canceled', 'substituted')),
+  input            jsonb NOT NULL, -- pedido validado
+  taxpayer         jsonb NOT NULL, -- dados do contribuinte no momento do pedido
+  dps_id           text NOT NULL,
+  series           int NOT NULL,
+  number           bigint NOT NULL,
+  issued_at        timestamptz NOT NULL,
+  attempts         int NOT NULL DEFAULT 0, -- envios à Sefin
+  access_key       text,
+  nfse_number      text,
+  rejection        jsonb,          -- mensagens da Sefin
+  failure_reason   text,
+  authorized_at    timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (api_client_id, environment, idempotency_key),
+  UNIQUE (environment, dps_id),
+  UNIQUE (environment, access_key),
+  CHECK (status NOT IN ('authorized', 'cancel-requested', 'canceled', 'substituted') OR access_key IS NOT NULL)
+);
+CREATE INDEX issuances_unfinished ON issuances (updated_at)
+  WHERE status IN ('received', 'signed', 'sent', 'retrying');
 CREATE TABLE issuance_events (
-  id                    bigserial PRIMARY KEY,
-  issuance_id           uuid NOT NULL REFERENCES issuances(id),
-  from_status           text,
-  to_status             text NOT NULL,
-  detail                jsonb,
-  at                    timestamptz NOT NULL DEFAULT now()
+  id               bigserial PRIMARY KEY,
+  issuance_id      uuid NOT NULL REFERENCES issuances (id),
+  from_status      text,
+  to_status        text NOT NULL,
+  detail           jsonb,
+  at               timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX issuance_events_issuance ON issuance_events (issuance_id, id);
+-- Um gatilho recusa UPDATE, DELETE e TRUNCATE em issuance_events.
+
+-- Provisório: os XMLs vão para o R2, cifrados, quando o ADR-0009 for implementado.
+CREATE TABLE issuance_documents (
+  issuance_id      uuid NOT NULL REFERENCES issuances (id),
+  kind             text NOT NULL CHECK (kind IN ('dps', 'nfse')),
+  xml              bytea NOT NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (issuance_id, kind)
 );
 
 -- Documentos fiscais (XML cifrado no Cloudflare R2, ADR-0009)
@@ -220,9 +233,9 @@ CREATE TABLE municipalities (
 | Regra | Como é garantida |
 |---|---|
 | Mesma `Idempotency-Key` não gera duas emissões | `UNIQUE (api_client_id, environment, idempotency_key)` |
-| Número da DPS nunca se repete | `UNIQUE (taxpayer_id, environment, series, number)` + `dps_counters` com `SELECT … FOR UPDATE` |
+| Número da DPS nunca se repete | `UNIQUE (environment, dps_id)` + contador atômico em `dps_counters`, por documento |
 | Um certificado ativo por contribuinte | índice único parcial `certificates_one_active` |
-| Histórico e auditoria imutáveis | gatilho no banco em `certificate_usage`; o mesmo em `issuance_events` |
+| Histórico e auditoria imutáveis | gatilho no banco em `certificate_usage` e `issuance_events` |
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
 | Leitor do feed não pula eventos | `outbox/record!` bloqueia por cliente até o fim da transação: ids ficam visíveis em ordem |
 | Só quem detém a reserva encerra um job | `UPDATE` condicionado a `locked_by` e `attempts` |
@@ -232,4 +245,4 @@ CREATE TABLE municipalities (
 ## Pontos a confirmar nos leiautes oficiais
 - 🟢 `dps_id` (45) e chave de acesso (50, com letras): confirmados no XSD 1.02 ([specs](specs/identificadores.md)).
 - 🟢 Regime tributário: `opSimpNac` e `regEspTrib` ficam no contribuinte; `regApTribSN` é informado a cada emissão (`TCRegTrib`).
-- 🔴 Formato da série e campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).
+- 🔴 Campos de IBS/CBS que precisam virar colunas (hoje ficam em `input`).

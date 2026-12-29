@@ -3,9 +3,12 @@
   mas cada um só recebe a configuração que usa."
   (:require
    [integrant.core :as ig]
+   [kubo-nfse.integrations.sefin.endpoints :as sefin-endpoints]
    [kubo-nfse.modules.api-clients.queries.authenticate :as authenticate]
    [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
    [kubo-nfse.modules.certificates.routes :as certificates-routes]
+   [kubo-nfse.modules.issuance.jobs :as issuance-jobs]
+   [kubo-nfse.modules.issuance.routes :as issuance-routes]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
    [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
    [kubo-nfse.modules.taxpayers.routes :as taxpayers-routes]
@@ -38,9 +41,11 @@
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
              ::rescue    (assoc (:worker config) :db (ig/ref ::db))
+             ::resuming  {:db (ig/ref ::db)}
              ::queue     (merge (:worker config)
                                 (select-keys (:certificates config) [:keks :upload-private-key])
-                                {:db (ig/ref ::db)})}))
+                                ;; `:sefin` só vem na configuração dos testes.
+                                {:db (ig/ref ::db) :sefin (:sefin config sefin-endpoints/default)})}))
 
 (defn- halt-quietly! [system]
   (try (ig/halt! system) (catch Exception _ nil)))
@@ -69,7 +74,8 @@
                               wrap-json-body]}]
          cat
          [(taxpayers-routes/routes deps)
-          (certificates-routes/routes deps)])])
+          (certificates-routes/routes deps)
+          (issuance-routes/routes deps)])])
 
 (defmethod ig/init-key ::http [_ {:keys [db host port upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db
@@ -92,16 +98,24 @@
 (defmethod ig/halt-key! ::rescue [_ executor]
   (scheduler/stop! executor))
 
+(defmethod ig/init-key ::resuming [_ {:keys [db]}]
+  (issuance-jobs/start-resuming! {:ds db}))
+
+(defmethod ig/halt-key! ::resuming [_ executor]
+  (scheduler/stop! executor))
+
 (defn- job-handlers
   "Tipo de job → tratador. Cada módulo acrescenta os seus."
   [deps]
-  (merge (certificates-jobs/handlers deps)))
+  (merge (certificates-jobs/handlers deps)
+         (issuance-jobs/handlers deps)))
 
 (def ^:private shutdown-timeout-ms 30000)
 
-(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms keks upload-private-key]}]
+(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms keks upload-private-key sefin]}]
   (runner/start! db {:queue            "default"
                      :handlers         (job-handlers {:ds                 db
+                                                      :sefin              sefin
                                                       :keyring            (custody-keys/keyring keks)
                                                       :upload-private-key (custody-keys/private-key upload-private-key)})
                      :worker-id        id

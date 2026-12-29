@@ -33,5 +33,7 @@ Fonte: [espelho não oficial dos códigos](https://buscadorncm.com.br/nfse/tags-
 - Sem `approximate_taxes`, enviamos `indTotTrib = 0`. 🟡 Falta confirmar se a Sefin aceita isso para optantes do Simples.
 - Valores com ponto flutuante ou mais de duas casas são recusados: não arredondamos valor fiscal.
 
+- Série de 1 a 89999, o que o XSD aceita; padrão 1.
+
 ## A confirmar no anexo oficial 🔴
 Inscrição municipal obrigatória ou proibida; nome e endereço do tomador; `dCompet` posterior a `dhEmi`; faixas de série para emissão por API.

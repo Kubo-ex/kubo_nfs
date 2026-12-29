@@ -85,6 +85,7 @@
 
 (def Schema
   [:map {:closed true}
+   [:series {:optional true} [:int {:min 1 :max 89999 :error/message "número inteiro de 1 a 89999"}]]
    [:competence-date [:fn {:error/message "data no formato AAAA-MM-DD"} date?]]
    [:customer {:optional true} Customer]
    [:service Service]

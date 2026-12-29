@@ -2,6 +2,8 @@
   "Contrato HTTP, com o processo `api` de verdade."
   (:require
    [clojure.data.json :as json]
+   [clojure.java.io :as io]
+   [clojure.java.shell :as shell]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [kubo-nfse.modules.api-clients.commands.disable-client :as disable-client]
@@ -170,6 +172,22 @@
                                              (request "DELETE" certificate-path other nil)])))
           (is (= "active" (get-in (shown) [:body :status]))))
         (is (= [200 "revoked"] ((juxt :status (comp :status :body)) (request "DELETE" certificate-path api-key nil)))))
+      (testing "bin/send-certificate"
+        (let [file (java.io.File/createTempFile "certificado de teste" ".pfx")
+              send (fn [password]
+                     (shell/sh "bin/send-certificate" taxpayer-id (str file)
+                               :in (str password "\n")
+                               :env (assoc (into {} (System/getenv)) "API_KEY" api-key "KUBO_NFSE_URL" *base-url*)))]
+          (try
+            (io/copy (pfx/create {:cnpj "12ABC34501DE35"}) file)
+            (let [{:keys [exit out err]} (send pfx/password)]
+              (is (= 0 exit) err)
+              (is (str/includes? out "Certificado ativo"))
+              (is (not (str/includes? (str out err) pfx/password))))
+            (let [{:keys [exit err]} (send "senha \"errada\" \\ $é")]
+              (is (= 1 exit))
+              (is (str/includes? err "certificado recusado")))
+            (finally (.delete file)))))
       (testing "envios inválidos não repetem a senha na resposta"
         (doseq [change [{:pfx "não é base64"} {:pfx ""} {:password nil} {:can_sign "sim"}
                         {:can_sign false :can_query false} {:extra 1}]

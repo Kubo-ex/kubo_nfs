@@ -44,6 +44,12 @@ client.disable: ## Bloqueia um cliente: make client.disable ID=...
 	@: $(if $(ID),,$(error Informe ID))
 	@$(WITH_ENV) clojure -M:run disable-client "$(ID)"
 
+##@ Contribuintes
+.PHONY: certificate
+certificate: ## Envia o certificado A1: make certificate TAXPAYER=... PFX=arquivo.pfx
+	@: $(if $(and $(TAXPAYER),$(PFX)),,$(error Informe TAXPAYER e PFX, ex.: make certificate TAXPAYER=... PFX=~/empresa.pfx))
+	@$(WITH_ENV) bin/send-certificate "$(TAXPAYER)" "$(PFX)"
+
 ##@ Qualidade
 .PHONY: check test test.unit test.integration lint fmt fmt.check
 check: lint fmt.check test ## Lint, formatação e testes (mais rápido com make -j4 check)

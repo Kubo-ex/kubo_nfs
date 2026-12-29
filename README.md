@@ -39,6 +39,7 @@ Nenhum deles vai para o repositório. **Guarde uma cópia de `.env.worker` fora 
 
 ## Regras do repositório
 - Nenhum segredo, certificado ou XML real de contribuinte no repositório: apenas fixtures anonimizadas.
+- Mensagens de commit seguem o padrão de [`AGENTS.md`](AGENTS.md), para pessoas e agentes de IA.
 
 ## Licença
 [Apache License 2.0](LICENSE).

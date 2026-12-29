@@ -1,6 +1,7 @@
 (ns kubo-nfse.modules.taxpayers.routes
   (:require
    [kubo-nfse.modules.taxpayers.commands.register-taxpayer :as register-taxpayer]
+   [kubo-nfse.modules.taxpayers.commands.update-taxpayer :as update-taxpayer]
    [kubo-nfse.modules.taxpayers.queries.get-taxpayer :as get-taxpayer]
    [kubo-nfse.platform.http.result-response :as result-response]))
 
@@ -21,6 +22,14 @@
                                                        :taxpayer-id   (parse-uuid (:id path-params))})
                            200 errors)))
 
+(defn- change [deps]
+  (fn [{:keys [api-client-id json path-params]}]
+    (result-response/build (update-taxpayer/execute deps {:api-client-id api-client-id
+                                                          :taxpayer-id   (parse-uuid (:id path-params))
+                                                          :changes       json})
+                           200 errors)))
+
 (defn routes [deps]
   [["/taxpayers" {:post (register deps)}]
-   ["/taxpayers/:id" {:get (show deps)}]])
+   ["/taxpayers/:id" {:get   (show deps)
+                      :patch (change deps)}]])

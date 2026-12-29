@@ -120,10 +120,29 @@
     (is (= "environment_not_allowed" (code (register))))
     (with-api "production" #(is (= 201 (:status (register)))))))
 
+(deftest update-taxpayer
+  (let [{:keys [api-key]} (create-client!)
+        id    (get-in (request "POST" "/v1/taxpayers" api-key
+                               (assoc taxpayer :municipal_registration "123")) [:body :id])
+        path  (str "/v1/taxpayers/" id)
+        shown #(:body (request "GET" path api-key nil))
+        before (shown)]
+    (is (= {:status 200 :body {:id id}}
+           (request "PATCH" path api-key {:simples_nacional "not_opted" :municipal_registration nil})))
+    (is (= (assoc before :simples_nacional "not_opted" :municipal_registration nil) (shown))
+        "o que não foi informado não muda")
+    (testing "alterações recusadas"
+      (is (= [422 422 422 422]
+             (map #(:status (request "PATCH" path api-key %))
+                  [{} {:document "11222333000181"} {:environment "production"} {:legal_name nil}])))
+      (is (= 404 (:status (request "PATCH" (str "/v1/taxpayers/" (random-uuid)) api-key {:legal_name "X"})))))))
+
 (deftest clients-are-isolated
   (let [a  (:api-key (create-client!))
         b  (:api-key (create-client!))
         id (get-in (request "POST" "/v1/taxpayers" a taxpayer) [:body :id])]
     (is (= "taxpayer_not_found" (code (request "GET" (str "/v1/taxpayers/" id) b nil))))
+    (is (= "taxpayer_not_found" (code (request "PATCH" (str "/v1/taxpayers/" id) b {:legal_name "Invasor"}))))
+    (is (= "Empresa Fictícia Ltda" (get-in (request "GET" (str "/v1/taxpayers/" id) a nil) [:body :legal_name])))
     (is (= 201 (:status (request "POST" "/v1/taxpayers" b taxpayer))) "o mesmo documento vale para outro cliente")
     (is (= 404 (:status (request "GET" "/v1/taxpayers/nao-e-uuid" a nil))))))

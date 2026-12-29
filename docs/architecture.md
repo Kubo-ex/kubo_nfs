@@ -31,6 +31,7 @@ kubo_nfse/
 │   ├── system.clj           # Integrant: componentes de cada processo
 │   ├── cli.clj              # comandos de operação: migrações e clientes de API
 │   ├── config.clj           # configuração validada
+│   ├── key_files.clj        # cria .env.api e .env.worker
 │   ├── modules/
 │   │   ├── issuance/        # emissão, cancelamento, substituição
 │   │   ├── api_clients/     # clientes de API e autenticação
@@ -41,6 +42,7 @@ kubo_nfse/
 │   │   └── monitoring/      # /health e sinal de vida do worker
 │   │       └── (cada módulo: domain/ commands/ queries/ db/ routes.clj jobs.clj)
 │   ├── integrations/{sefin,adn,r2}/
+│   │   └── vault/           # cofre dos certificados: único que os abre (ADR-0007)
 │   ├── shared/              # regras puras usadas por mais de um módulo (CPF/CNPJ, campos)
 │   └── platform/{db,queue,outbox,http,crypto,xml}/ · scheduler.clj · secret.clj
 ├── test/{unit,integration,fixtures}/   # espelham src/
@@ -96,7 +98,8 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 
 - Chave de API com 256 bits aleatórios, guardada só como SHA-256 e buscada pelo hash: o tempo de resposta não revela nada sobre as chaves existentes. Só quem administra o servidor cria, troca ou bloqueia chaves (`cli.clj`).
 - Uma instância de homologação recusa contribuintes de produção.
-- Processo `api` sem a KEK; certificado em claro só na memória do worker (ADR-0007).
+- Env files separados por processo (`.env`, `.env.api`, `.env.worker`), carregados por `bin/with-env`, que os lê como dados e nunca os executa.
+- Processo `api` sem a KEK, e se recusa a iniciar com ela; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
 - Logs sem certificado, senha, chave de API ou XML completo de contribuinte. Os dados de um `ex-info` aparecem no log: nunca coloque neles valores sensíveis fora de um `Secret`.
 - XMLs cifrados no cliente (AES-256-GCM, DEK por objeto) antes de ir para o R2; `XML_KEK` em `api` e `worker`, separada da chave dos certificados (ADR-0009).

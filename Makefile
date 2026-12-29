@@ -1,14 +1,21 @@
 # Atalhos de desenvolvimento. `make` mostra a lista.
 
-# Senha só do banco local (compose.yaml). Em produção a variável vem do ambiente.
-export DB_PASSWORD ?= kubo_nfse_dev
+# Env files (criados por `make env`). Cada processo recebe só o que é dele: a chave mestra dos
+# certificados fica em .env.worker e nunca chega à API. Os testes não leem env files.
+WITH_ENV    := bin/with-env .env --
+WITH_API    := bin/with-env .env .env.api --
+WITH_WORKER := bin/with-env .env .env.worker --
 
 SOURCES := src test build.clj
 
 .DEFAULT_GOAL := help
 
 ##@ Ambiente
-.PHONY: up down psql migrate
+.PHONY: env up down psql migrate
+env: ## Cria .env, .env.api e .env.worker, com chaves novas; nunca sobrescreve
+	@test -e .env || { install -m 600 .env.example .env && echo "Criado .env"; }
+	@if [ -e .env.api ] && [ -e .env.worker ]; then echo "As chaves já existem: nada a fazer"; \
+	else clojure -M:run generate-keys .; fi
 up: ## Sobe o PostgreSQL local
 	docker compose up -d --wait
 down: ## Para o PostgreSQL local, mantendo os dados
@@ -16,26 +23,26 @@ down: ## Para o PostgreSQL local, mantendo os dados
 psql: ## Abre o banco local no psql
 	docker compose exec postgres psql -U kubo_nfse
 migrate: ## Aplica as migrações pendentes
-	clojure -M:run migrate
+	$(WITH_ENV) clojure -M:run migrate
 
 ##@ Execução
 .PHONY: api worker
 api: ## Roda a API (HTTP_PORT, padrão 8080)
-	clojure -M:run api
+	$(WITH_API) clojure -M:run api
 worker: ## Roda o worker
-	clojure -M:run worker
+	$(WITH_WORKER) clojure -M:run worker
 
 ##@ Clientes da API
 .PHONY: client client.rotate client.disable
 client: ## Cria um cliente e mostra a chave: make client NAME="Kubo"
 	@: $(if $(NAME),,$(error Informe NAME, ex.: make client NAME="Kubo"))
-	@clojure -M:run create-client "$(NAME)"
+	@$(WITH_ENV) clojure -M:run create-client "$(NAME)"
 client.rotate: ## Troca a chave de um cliente: make client.rotate ID=...
 	@: $(if $(ID),,$(error Informe ID))
-	@clojure -M:run rotate-client-key "$(ID)"
+	@$(WITH_ENV) clojure -M:run rotate-client-key "$(ID)"
 client.disable: ## Bloqueia um cliente: make client.disable ID=...
 	@: $(if $(ID),,$(error Informe ID))
-	@clojure -M:run disable-client "$(ID)"
+	@$(WITH_ENV) clojure -M:run disable-client "$(ID)"
 
 ##@ Qualidade
 .PHONY: check test test.unit test.integration lint fmt fmt.check

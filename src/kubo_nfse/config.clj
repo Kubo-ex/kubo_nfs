@@ -18,6 +18,10 @@
          [:jdbc-url [:re {:error/message "deve começar com jdbc:postgresql:"} #"^jdbc:postgresql:"]]
          [:user NonBlank]
          [:password [:fn {:error/message "defina DB_PASSWORD"} secret/secret?]]]]
+   [:certificates [:map {:closed true}
+                   [:upload-public-key [:maybe NonBlank]]
+                   [:upload-private-key [:maybe [:fn secret/secret?]]]
+                   [:keks [:maybe [:fn secret/secret?]]]]]
    [:http [:map {:closed true}
            [:host NonBlank]
            [:port [:int {:min 0 :max 65535}]]]]
@@ -34,6 +38,13 @@
   (let [v (get env name)]
     (when-not (str/blank? v) v)))
 
+(defn- read-file [env name]
+  (when-let [path (lookup env name)]
+    (try
+      (not-empty (str/trim (slurp path)))
+      (catch java.io.IOException _
+        (throw (ex-info (str "Não foi possível ler o arquivo de " name) {:variable name}))))))
+
 (defn- readers [env]
   {'env        (fn [[name default]]
                  (or (lookup env name) default))
@@ -43,7 +54,7 @@
                        (throw (ex-info (str name " deve ser um número inteiro") {:variable name})))
                    default))
    'env-secret (fn [name]
-                 (some-> (lookup env name) secret/secret))})
+                 (some-> (or (lookup env name) (read-file env (str name "_FILE"))) secret/secret))})
 
 (defn parse
   "Resolve o texto EDN contra o mapa `env`. A mensagem de erro nunca inclui valores."

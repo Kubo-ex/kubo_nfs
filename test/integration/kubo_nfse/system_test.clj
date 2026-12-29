@@ -7,6 +7,7 @@
    [kubo-nfse.platform.db.datasource :as datasource]
    [kubo-nfse.platform.db.migrate :as migrate]
    [kubo-nfse.platform.db.query :as query]
+   [kubo-nfse.support.custody :as custody]
    [kubo-nfse.support.database :as database :refer [*ds*]]
    [kubo-nfse.support.wait :as wait]
    [kubo-nfse.system :as system])
@@ -17,8 +18,9 @@
 
 (use-fixtures :each database/with-empty-database)
 
-(defn- config []
+(defn- config [certificates]
   {:environment "homologation"
+   :certificates certificates
    :db          database/*config*
    :http        {:host "127.0.0.1" :port 0}
    :worker      {:id                    "teste"
@@ -41,7 +43,7 @@
   (is (= [] (heartbeats))))
 
 (deftest api-process
-  (let [system (system/start! :api (config))
+  (let [system (system/start! :api (config (custody/api-config)))
         server ^Server (::system/http system)
         port   (.getLocalPort ^ServerConnector (first (.getConnectors server)))]
     (try
@@ -52,15 +54,24 @@
 
 (deftest worker-process
   (migrate/migrate! *ds*)
-  (let [system (system/start! :worker (config))]
+  (let [system (system/start! :worker (config (custody/worker-config)))]
     (try
       (is (not (contains? system ::system/http)))
       (is (wait/until #(let [[{:keys [started-at last-seen-at]}] (heartbeats)]
                          (.after ^java.util.Date last-seen-at started-at))))
       (finally (system/stop! system)))))
 
+(deftest custody-keys-stay-in-their-process
+  (migrate/migrate! *ds*)
+  (is (thrown-with-msg? Exception #"são só do worker"
+                        (system/start! :api (config (merge (custody/worker-config)
+                                                           (select-keys (custody/api-config) [:upload-public-key]))))))
+  (is (thrown-with-msg? Exception #"Defina UPLOAD_PUBLIC_KEY"
+                        (system/start! :api (config (assoc (custody/api-config) :upload-public-key nil)))))
+  (is (thrown-with-msg? Exception #"Defina CERTIFICATE_KEKS" (system/start! :worker (config (custody/api-config))))))
+
 (deftest failed-start-does-not-expose-config
-  (let [e (try (system/start! :worker (config)) nil ; banco sem migrações
+  (let [e (try (system/start! :worker (config (custody/worker-config))) nil ; banco sem migrações
                (catch Exception e e))]
     (is (instance? java.sql.SQLException e))))
 

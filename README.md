@@ -13,6 +13,7 @@ Motor open source de NFS-e no **padrão nacional** (Sefin Nacional / Ambiente de
 Requer JDK 25, [Clojure CLI](https://clojure.org/guides/install_clojure) e Docker (só para o PostgreSQL local).
 
 ```bash
+make env                   # cria os env files com chaves novas
 make up                    # PostgreSQL local
 make migrate
 make client NAME="Kubo"    # mostra a chave de API uma única vez
@@ -22,7 +23,16 @@ make worker                # em outro terminal
 
 `make` lista todos os comandos. Antes de abrir um PR, rode `make -j4 check`.
 
-As variáveis de ambiente estão em [`resources/config.edn`](resources/config.edn).
+### Configuração
+O Makefile carrega os env files sozinho. Uma variável já definida no terminal tem prioridade: `HTTP_PORT=9000 make api`.
+
+| Arquivo | Conteúdo | Quem recebe |
+|---|---|---|
+| `.env` | banco, ambiente, porta | API, worker e comandos |
+| `.env.api` | chave pública de envio de certificados | só a API |
+| `.env.worker` | chave mestra dos certificados e chave privada de envio | só o worker |
+
+Nenhum deles vai para o repositório. **Guarde uma cópia de `.env.worker` fora do servidor**: sem a chave mestra, os certificados guardados não abrem mais. Todas as variáveis estão em [`resources/config.edn`](resources/config.edn).
 
 ## Regras do repositório
 - Nenhum segredo, certificado ou XML real de contribuinte no repositório: apenas fixtures anonimizadas.

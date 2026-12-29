@@ -1,12 +1,18 @@
 ;; Sem segredos aqui: eles vêm do ambiente.
 ;; #env      ["NOME" padrão]  texto
 ;; #env-int  ["NOME" padrão]  inteiro
-;; #env-secret "NOME"         texto que nunca aparece em logs
+;; #env-secret "NOME"         texto que nunca aparece em logs; NOME_FILE aponta para um arquivo
+;;                            com o valor (ex.: credencial do systemd)
 {;; O padrão é homologação; produção precisa ser pedida explicitamente.
  :environment #env ["KUBO_NFSE_ENVIRONMENT" "homologation"]
  :db          {:jdbc-url #env ["DB_URL" "jdbc:postgresql://127.0.0.1:5543/kubo_nfse"]
                :user     #env ["DB_USER" "kubo_nfse"]
                :password #env-secret "DB_PASSWORD"}
+ ;; Chaves do ADR-0007, criadas por `generate-keys`. A api só recebe a pública; o worker, as outras.
+ :certificates {:upload-public-key  #env ["UPLOAD_PUBLIC_KEY" nil]
+                :upload-private-key #env-secret "UPLOAD_PRIVATE_KEY"
+                ;; id:chave[,id:chave…]. A primeira cifra; as demais só abrem o que já existe.
+                :keks               #env-secret "CERTIFICATE_KEKS"}
  ;; Só loopback por padrão: o TLS fica no proxy reverso.
  :http        {:host #env ["HTTP_HOST" "127.0.0.1"]
                :port #env-int ["HTTP_PORT" 8080]}

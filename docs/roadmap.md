@@ -13,7 +13,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 1. ✅ Fundação: `deps.edn`, Integrant, config, migrações, CI (testes + lint), processos `api` e `worker`. O esquema entra por migração junto com cada item abaixo.
 2. ✅ Fila de jobs e registro de eventos (outbox) no Postgres. A entrega por webhook e o feed ficam no item 9.
 3. ✅ Clientes de API (chave por hash, criados no servidor com `create-client`) e contribuintes.
-4. Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro.
+4. ✅ Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro, revogação. Falta recifrar por job na troca da KEK.
 5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
 6. ✅ Domínio: montagem da DPS e validação no XSD, ID da DPS, máquina de estados. O que é emitido e as regras a confirmar: [specs/regras-da-dps.md](specs/regras-da-dps.md).
 7. Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin.

@@ -9,7 +9,10 @@
    [kubo-nfse.modules.api-clients.commands.rotate-api-key :as rotate-api-key]
    [kubo-nfse.platform.db.query :as query]
    [kubo-nfse.platform.secret :as secret]
+   [kubo-nfse.support.custody :as custody]
    [kubo-nfse.support.database :as database :refer [*ds*]]
+   [kubo-nfse.support.pfx :as pfx]
+   [kubo-nfse.support.wait :as wait]
    [kubo-nfse.system :as system])
   (:import
    (java.net URI)
@@ -22,6 +25,7 @@
   ([f] (with-api "homologation" f))
   ([environment f]
    (let [system (system/start! :api {:environment environment
+                                     :certificates (custody/api-config)
                                      :db          database/*config*
                                      :http        {:host "127.0.0.1" :port 0}})
          port   (.getLocalPort ^ServerConnector (first (.getConnectors ^Server (::system/http system))))]
@@ -146,3 +150,40 @@
     (is (= "Empresa Fictícia Ltda" (get-in (request "GET" (str "/v1/taxpayers/" id) a nil) [:body :legal_name])))
     (is (= 201 (:status (request "POST" "/v1/taxpayers" b taxpayer))) "o mesmo documento vale para outro cliente")
     (is (= 404 (:status (request "GET" "/v1/taxpayers/nao-e-uuid" a nil))))))
+
+(deftest certificates
+  (let [{:keys [api-key]} (create-client!)
+        other       (:api-key (create-client!))
+        taxpayer-id (get-in (request "POST" "/v1/taxpayers" api-key taxpayer) [:body :id])
+        path        (str "/v1/taxpayers/" taxpayer-id "/certificates")
+        certificate {:pfx       (.encodeToString (java.util.Base64/getEncoder) (pfx/create {:cnpj "12ABC34501DE35"}))
+                     :password  pfx/password
+                     :can_query true
+                     :can_sign  true}
+        worker      (system/start! :worker {:certificates (custody/worker-config)
+                                            :db           database/*config*
+                                            :worker       {:id                    "teste"
+                                                           :heartbeat-interval-ms 1000
+                                                           :concurrency           2
+                                                           :poll-interval-ms      50
+                                                           :lock-timeout-ms       60000}})]
+    (try
+      (let [{:keys [status body]} (request "POST" path api-key certificate)
+            certificate-path      (str path "/" (:id body))
+            shown                 #(request "GET" certificate-path api-key nil)]
+        (is (= [202 "pending"] [status (:status body)]))
+        (is (wait/until #(= "active" (get-in (shown) [:body :status]))) "conferido pelo worker")
+        (is (not (str/includes? (pr-str (shown)) pfx/password)))
+        (testing "outro cliente não vê, envia nem revoga"
+          (is (= [404 404 404] (map :status [(request "GET" certificate-path other nil)
+                                             (request "POST" path other certificate)
+                                             (request "DELETE" certificate-path other nil)])))
+          (is (= "active" (get-in (shown) [:body :status]))))
+        (is (= [200 "revoked"] ((juxt :status (comp :status :body)) (request "DELETE" certificate-path api-key nil)))))
+      (testing "envios inválidos não repetem a senha na resposta"
+        (doseq [change [{:pfx "não é base64"} {:pfx ""} {:password nil} {:can_sign "sim"}
+                        {:can_sign false :can_query false} {:extra 1}]
+                :let   [response (request "POST" path api-key (merge certificate change))]]
+          (is (= 422 (:status response)) (pr-str change))
+          (is (not (str/includes? (pr-str response) pfx/password)))))
+      (finally (system/stop! worker)))))

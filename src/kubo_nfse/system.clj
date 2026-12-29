@@ -4,9 +4,12 @@
   (:require
    [integrant.core :as ig]
    [kubo-nfse.modules.api-clients.queries.authenticate :as authenticate]
+   [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
+   [kubo-nfse.modules.certificates.routes :as certificates-routes]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
    [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
    [kubo-nfse.modules.taxpayers.routes :as taxpayers-routes]
+   [kubo-nfse.platform.crypto.custody-keys :as custody-keys]
    [kubo-nfse.platform.db.datasource :as datasource]
    [kubo-nfse.platform.http.handler :as handler]
    [kubo-nfse.platform.http.wrap-authentication :refer [wrap-authentication]]
@@ -18,16 +21,27 @@
   (:import
    (org.eclipse.jetty.server Server)))
 
+(defn- reject-worker-keys!
+  "A api que recebe a chave mestra desfaz a separação do ADR-0007: melhor não subir."
+  [{:keys [certificates]}]
+  (when (or (:keks certificates) (:upload-private-key certificates))
+    (throw (ex-info "CERTIFICATE_KEKS e UPLOAD_PRIVATE_KEY são só do worker: remova-as do ambiente da api" {}))))
+
 (defn system-config [process config]
+  (when (= :api process)
+    (reject-worker-keys! config))
   (case process
     :api    {::db   (:db config)
              ::http (assoc (:http config)
                            :db          (ig/ref ::db)
-                           :environment (:environment config))}
+                           :environment (:environment config)
+                           :upload-public-key (get-in config [:certificates :upload-public-key]))}
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
              ::rescue    (assoc (:worker config) :db (ig/ref ::db))
-             ::queue     (assoc (:worker config) :db (ig/ref ::db))}))
+             ::queue     (merge (:worker config)
+                                (select-keys (:certificates config) [:keks :upload-private-key])
+                                {:db (ig/ref ::db)})}))
 
 (defn- halt-quietly! [system]
   (try (ig/halt! system) (catch Exception _ nil)))
@@ -54,10 +68,14 @@
   [(monitoring-routes/routes deps)
    (into ["/v1" {:middleware [[wrap-authentication #(authenticate/execute deps {:api-key %})]
                               wrap-json-body]}]
-         (taxpayers-routes/routes deps))])
+         cat
+         [(taxpayers-routes/routes deps)
+          (certificates-routes/routes deps)])])
 
-(defmethod ig/init-key ::http [_ {:keys [db environment host port]}]
-  (jetty/run-jetty (handler/build (routes {:ds db :environment environment}))
+(defmethod ig/init-key ::http [_ {:keys [db environment host port upload-public-key]}]
+  (jetty/run-jetty (handler/build (routes {:ds                db
+                                           :environment       environment
+                                           :upload-public-key (custody-keys/public-key upload-public-key)}))
                    {:host host :port port :join? false :send-server-version? false}))
 
 (defmethod ig/halt-key! ::http [_ ^Server server]
@@ -76,15 +94,18 @@
 (defmethod ig/halt-key! ::rescue [_ executor]
   (scheduler/stop! executor))
 
-(def ^:private job-handlers
+(defn- job-handlers
   "Tipo de job → tratador. Cada módulo acrescenta os seus."
-  {})
+  [deps]
+  (merge (certificates-jobs/handlers deps)))
 
 (def ^:private shutdown-timeout-ms 30000)
 
-(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms]}]
+(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms keks upload-private-key]}]
   (runner/start! db {:queue            "default"
-                     :handlers         job-handlers
+                     :handlers         (job-handlers {:ds                 db
+                                                      :keyring            (custody-keys/keyring keks)
+                                                      :upload-private-key (custody-keys/private-key upload-private-key)})
                      :worker-id        id
                      :concurrency      concurrency
                      :poll-interval-ms poll-interval-ms}))

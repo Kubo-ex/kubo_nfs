@@ -5,7 +5,8 @@
 ## Diagrama
 
 ```
-api_clients ─┬─< taxpayers ─┬─< certificates ─< certificate_usage
+api_clients ─┬─< taxpayers ─┬─< certificates ─┬─< certificate_usage
+             │              │                 └── certificate_secrets
              │              ├─< dps_counters
              │              ├─< issuances ─< issuance_events
              │              ├─< capture_cursors
@@ -45,35 +46,47 @@ CREATE TABLE taxpayers (
 );
 
 -- Certificados A1 (ADR-0007)
+-- Metadados do certificado. O conteúdo fica em certificate_secrets, só enquanto está ativo.
 CREATE TABLE certificates (
-  id                    uuid PRIMARY KEY,
-  taxpayer_id           uuid NOT NULL REFERENCES taxpayers(id),
-  key_id                text NOT NULL,      -- versão da KEK
-  dek_enc               bytea NOT NULL,
-  pfx_nonce             bytea NOT NULL,
-  pfx_ciphertext        bytea NOT NULL,     -- inclui a tag GCM
-  password_nonce        bytea NOT NULL,
-  password_ciphertext   bytea NOT NULL,
-  subject               text NOT NULL,
-  serial_number         text NOT NULL,
-  not_before            timestamptz NOT NULL,
-  not_after             timestamptz NOT NULL,
-  can_query             boolean NOT NULL DEFAULT false,
-  can_sign              boolean NOT NULL DEFAULT false,
-  created_at            timestamptz NOT NULL DEFAULT now(),
-  revoked_at            timestamptz
+  id                uuid PRIMARY KEY,
+  taxpayer_id       uuid NOT NULL REFERENCES taxpayers (id),
+  status            text NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending', 'active', 'rejected', 'revoked')),
+  can_query         boolean NOT NULL,
+  can_sign          boolean NOT NULL,
+  upload_enc        bytea,             -- cifrado com a chave pública do worker até a conferência
+  rejection_reason  text,
+  subject           text,
+  serial_number     text,
+  not_before        timestamptz,
+  not_after         timestamptz,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  activated_at      timestamptz,
+  revoked_at        timestamptz,
+  CHECK (can_query OR can_sign),
+  CHECK ((status = 'pending') = (upload_enc IS NOT NULL)),
+  CHECK (status <> 'active' OR not_after IS NOT NULL)
 );
-CREATE UNIQUE INDEX one_active_certificate ON certificates (taxpayer_id) WHERE revoked_at IS NULL;
-
--- Auditoria de uso do certificado (só inserção)
+CREATE UNIQUE INDEX certificates_one_active ON certificates (taxpayer_id) WHERE status = 'active';
+CREATE UNIQUE INDEX certificates_one_pending ON certificates (taxpayer_id) WHERE status = 'pending';
+-- Só o cofre (integrations/vault) lê e grava aqui. Revogar apaga a linha.
+CREATE TABLE certificate_secrets (
+  certificate_id    uuid PRIMARY KEY REFERENCES certificates (id),
+  key_id            text NOT NULL,
+  dek_enc           bytea NOT NULL,
+  pfx_enc           bytea NOT NULL,
+  password_enc      bytea NOT NULL
+);
 CREATE TABLE certificate_usage (
-  id                    bigserial PRIMARY KEY,
-  certificate_id        uuid NOT NULL REFERENCES certificates(id),
-  purpose               text NOT NULL CHECK (purpose IN ('sign_dps','sign_event','mtls_sefin','mtls_adn')),
-  reference             text,               -- ex.: issuance id
-  result                text NOT NULL,      -- ok | error
-  at                    timestamptz NOT NULL DEFAULT now()
+  id                bigserial PRIMARY KEY,
+  certificate_id    uuid NOT NULL REFERENCES certificates (id),
+  purpose           text NOT NULL CHECK (purpose IN ('sign_dps', 'sign_event', 'mtls_sefin', 'mtls_adn')),
+  reference         text,
+  result            text NOT NULL CHECK (result IN ('ok', 'error')),
+  at                timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX certificate_usage_certificate ON certificate_usage (certificate_id, id);
+-- Um gatilho recusa UPDATE, DELETE e TRUNCATE em certificate_usage.
 
 -- Numeração da DPS
 CREATE TABLE dps_counters (
@@ -203,8 +216,8 @@ CREATE TABLE municipalities (
 |---|---|
 | Mesma `Idempotency-Key` não gera duas emissões | `UNIQUE (api_client_id, idempotency_key)` |
 | Número da DPS nunca se repete | `UNIQUE (taxpayer_id, series, number)` + `dps_counters` com `SELECT … FOR UPDATE` |
-| Um certificado ativo por contribuinte | índice único parcial `one_active_certificate` |
-| Histórico e auditoria imutáveis | papel da aplicação sem `UPDATE`/`DELETE` em `issuance_events`, `certificate_usage` |
+| Um certificado ativo por contribuinte | índice único parcial `certificates_one_active` |
+| Histórico e auditoria imutáveis | gatilho no banco em `certificate_usage`; o mesmo em `issuance_events` |
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
 | Leitor do feed não pula eventos | `outbox/record!` bloqueia por cliente até o fim da transação: ids ficam visíveis em ordem |
 | Só quem detém a reserva encerra um job | `UPDATE` condicionado a `locked_by` e `attempts` |

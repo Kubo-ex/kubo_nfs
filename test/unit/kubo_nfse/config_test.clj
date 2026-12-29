@@ -37,6 +37,14 @@
   (testing "porta que não é número"
     (is (str/includes? (error-message {"DB_PASSWORD" "x" "HTTP_PORT" "abc"}) "HTTP_PORT"))))
 
+(deftest secrets-from-files
+  (let [file (doto (java.io.File/createTempFile "kubo" "secret") .deleteOnExit)
+        password #(secret/reveal (get-in (config/parse text %) [:db :password]))]
+    (spit file "do-arquivo\n")
+    (is (= "do-arquivo" (password {"DB_PASSWORD_FILE" (str file)})))
+    (is (= "direta" (password {"DB_PASSWORD_FILE" (str file) "DB_PASSWORD" "direta"})))
+    (is (str/includes? (error-message {"DB_PASSWORD_FILE" "/nao/existe"}) "DB_PASSWORD_FILE"))))
+
 (deftest secrets-are-never-printed
   (let [c (config/parse text {"DB_PASSWORD" "s3nha"})]
     (doseq [printed [(pr-str c) (str c) (with-out-str (pprint/pprint c))]]

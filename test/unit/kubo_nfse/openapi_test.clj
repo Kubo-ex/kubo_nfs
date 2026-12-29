@@ -9,6 +9,7 @@
    [clojure.test :refer [deftest is testing]]
    [kubo-nfse.modules.api-clients.commands.register-client :as register-client]
    [kubo-nfse.modules.certificates.commands.submit-certificate :as submit-certificate]
+   [kubo-nfse.modules.events.commands.configure-webhook :as configure-webhook]
    [kubo-nfse.modules.issuance.commands.request-cancellation :as request-cancellation]
    [kubo-nfse.modules.issuance.domain.request :as request]
    [kubo-nfse.modules.taxpayers.commands.register-taxpayer :as register-taxpayer]
@@ -56,6 +57,7 @@
    "TaxpayerInput"     @#'register-taxpayer/Input
    "TaxpayerChanges"   @#'update-taxpayer/Changes
    "CertificateInput"  @#'submit-certificate/Input
+   "WebhookInput"      (@#'configure-webhook/input-schema false)
    "CancellationInput" @#'request-cancellation/Input
    "IssuanceInput"     request/Schema})
 

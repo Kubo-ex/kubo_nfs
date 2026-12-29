@@ -3,7 +3,7 @@
   "info": {
     "title": "kubo_nfse",
     "version": "1",
-    "description": "API para emitir NFS-e no **padrão nacional**. Você envia JSON; o serviço monta, assina e envia a nota à Sefin Nacional.\n\n## Do zero à primeira nota\n1. **Crie um cliente** com a chave do administrador e guarde a chave de API da resposta.\n2. **Cadastre o contribuinte**, a empresa que emite.\n3. **Envie o certificado A1** e consulte até ficar `active`.\n4. **Emita** com `Kubo-Environment: homologation` e consulte até `authorized`.\n5. **Baixe o XML**.\n\n## Duas chaves\nAs duas vão em `Authorization: Bearer <chave>`, e uma não abre as rotas da outra.\n\n| Chave | Uso |\n|---|---|\n| Administrador | criar, trocar e bloquear clientes. Fica em `.env.api`, como `ADMIN_API_KEY` |\n| Cliente | contribuintes, certificados e emissões |\n\n## Repetir sem duplicar\nEnvie uma `Idempotency-Key` por nota. Repetir o mesmo pedido com a mesma chave devolve a mesma emissão. A mesma chave com outro pedido é recusada com `409`.\n\n## Erros\nTodo erro tem o mesmo formato. Trate pelo `code`; o texto de `message` pode mudar.\n\n```json\n{\"error\": {\"code\": \"invalid_input\", \"message\": \"Há campos inválidos.\", \"details\": {\"document\": [\"CPF ou CNPJ inválido\"]}}}\n```\n",
+    "description": "API para emitir NFS-e no **padrão nacional**. Você envia JSON; o serviço monta, assina e envia a nota à Sefin Nacional.\n\n## Do zero à primeira nota\n1. **Crie um cliente** com a chave do administrador e guarde a chave de API da resposta.\n2. **Cadastre o contribuinte**, a empresa que emite.\n3. **Envie o certificado A1** e consulte até ficar `active`.\n4. **Emita** com `Kubo-Environment: homologation` e consulte até `authorized`.\n5. **Baixe o XML**.\n\n## Duas chaves\nAs duas vão em `Authorization: Bearer <chave>`, e uma não abre as rotas da outra.\n\n| Chave | Uso |\n|---|---|\n| Administrador | criar, trocar e bloquear clientes. Fica em `.env.api`, como `ADMIN_API_KEY` |\n| Cliente | contribuintes, certificados, emissões, eventos e webhook |\n\n## Repetir sem duplicar\nEnvie uma `Idempotency-Key` por nota. Repetir o mesmo pedido com a mesma chave devolve a mesma emissão. A mesma chave com outro pedido é recusada com `409`.\n\n## Saber o resultado\nConfigure um **webhook** para ser avisado, ou consulte `GET /v1/events`. A lista guarda tudo, então serve também para recuperar um aviso perdido.\n\n## Erros\nTodo erro tem o mesmo formato. Trate pelo `code`; o texto de `message` pode mudar.\n\n```json\n{\"error\": {\"code\": \"invalid_input\", \"message\": \"Há campos inválidos.\", \"details\": {\"document\": [\"CPF ou CNPJ inválido\"]}}}\n```\n",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -31,6 +31,10 @@
     {
       "name": "Emissões",
       "description": "Emissão, consulta e cancelamento de notas."
+    },
+    {
+      "name": "Eventos e webhook",
+      "description": "Avisos do que aconteceu, por webhook ou por consulta."
     },
     {
       "name": "Serviço"
@@ -773,6 +777,321 @@
           },
           "404": {
             "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "listEvents",
+        "summary": "Listar os eventos",
+        "description": "Todos os eventos ficam aqui, com ou sem webhook. Guarde o `next_cursor` e use-o na próxima consulta para não perder nem repetir nada.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` da resposta anterior. Sem ele, começa do primeiro evento.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,18}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Máximo de eventos por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eventos depois do cursor, do mais antigo ao mais novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          }
+        }
+      }
+    },
+    "/v1/webhook": {
+      "get": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "getWebhook",
+        "summary": "Consultar o webhook",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Endereço e resultado das últimas entregas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "configureWebhook",
+        "summary": "Configurar o webhook",
+        "description": "Cada cliente tem um webhook. Recebe os eventos que acontecerem a partir de agora; os anteriores estão em `GET /v1/events`.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookInput"
+              },
+              "example": {
+                "url": "https://exemplo.com.br/webhooks/nfse"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Endereço alterado. O segredo continua o mesmo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "415": {
+            "$ref": "#/components/responses/E415"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "201": {
+            "description": "Webhook criado. Guarde o `secret`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSaved"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "removeWebhook",
+        "summary": "Remover o webhook",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As entregas param; os eventos continuam na lista.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookRemoved"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/webhook/rotate-secret": {
+      "post": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "rotateWebhookSecret",
+        "summary": "Trocar o segredo",
+        "description": "Vale na hora, também para as entregas pendentes.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Segredo novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecret"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    },
+    "/v1/webhook/test": {
+      "post": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "testWebhook",
+        "summary": "Enviar um evento de teste",
+        "description": "Consulte o webhook em seguida para ver o resultado.",
+        "security": [
+          {
+            "clientKey": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Evento `webhook.test` criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "event": {
+      "post": {
+        "tags": [
+          "Eventos e webhook"
+        ],
+        "operationId": "onEvent",
+        "summary": "Evento enviado ao seu sistema",
+        "description": "Responda com qualquer status `2xx` em até 10 segundos e processe depois. Sem isso, tentamos de novo por cerca de 24 horas, com intervalos crescentes. Não seguimos redirecionamentos.\n\n- **Confira a assinatura** com o corpo exato que chegou, antes de ler o JSON, e recuse um `Kubo-Timestamp` com mais de 5 minutos.\n- **Ignore repetidos** pelo `Kubo-Event-Id`: o mesmo evento pode chegar mais de uma vez.\n- **Não conte com a ordem** de chegada. Na dúvida, consulte a emissão.\n",
+        "security": [],
+        "parameters": [
+          {
+            "name": "Kubo-Event-Id",
+            "in": "header",
+            "required": true,
+            "description": "Igual ao `id` do corpo.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Kubo-Timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Horário do envio, em segundos desde 1970.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Kubo-Signature",
+            "in": "header",
+            "required": true,
+            "description": "`v1=` e o HMAC-SHA256, em hexadecimal, de `Kubo-Timestamp` + `.` + corpo.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              },
+              "example": {
+                "id": "0b8e2c1e-6a53-4f0c-9a43-2f1f4b1c8d11",
+                "type": "issuance.authorized",
+                "created_at": "2026-12-29T15:30:59Z",
+                "data": {
+                  "issuance_id": "73f49426-773b-4552-88d0-0c0dbfa7b993",
+                  "taxpayer_id": "3f0c1b9e-7d0e-4c43-9a55-0d1f6c1a2b3c",
+                  "environment": "homologation",
+                  "access_key": "35503082211222333000181000010000000000000010000000"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Recebido. Qualquer outra resposta causa novas tentativas."
           }
         }
       }
@@ -2028,6 +2347,183 @@
           "authorized_at",
           "created_at",
           "cancellation"
+        ],
+        "additionalProperties": false
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador do evento. Use para ignorar repetidos.",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "description": "O que aconteceu. Novos tipos podem surgir: ignore os que não conhecer.",
+            "enum": [
+              "issuance.authorized",
+              "issuance.rejected",
+              "issuance.failed",
+              "issuance.canceled",
+              "issuance.cancellation_rejected",
+              "issuance.cancellation_failed",
+              "certificate.activated",
+              "certificate.rejected",
+              "webhook.test"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Quando aconteceu.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "description": "Dados do evento, como `issuance_id`, `taxpayer_id` e `environment`. Consulte a emissão ou o certificado para ver tudo.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "created_at",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "EventList": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Envie em `after` na próxima consulta."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Há mais eventos agora."
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookInput": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Endereço que recebe os eventos. Precisa ser `https://` e público.",
+            "maxLength": 2000,
+            "examples": [
+              "https://exemplo.com.br/webhooks/nfse"
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookSaved": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Endereço."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Segredo para conferir a assinatura. **Aparece só nesta resposta.**"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookSecret": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Endereço."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Segredo novo. **Aparece só nesta resposta.**"
+          }
+        },
+        "required": [
+          "url",
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookRemoved": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Endereço que recebia os eventos."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Endereço."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Criação.",
+            "format": "date-time"
+          },
+          "last_delivered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Última entrega aceita.",
+            "format": "date-time"
+          },
+          "last_failed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Última falha.",
+            "format": "date-time"
+          },
+          "last_failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Motivo da última falha: `http_<status>`, `timeout`, `connection_failed`, `tls_failed`, `unknown_host`, `address_not_allowed` ou `invalid_response`."
+          }
+        },
+        "required": [
+          "url",
+          "created_at",
+          "last_delivered_at",
+          "last_failed_at",
+          "last_failure"
         ],
         "additionalProperties": false
       }

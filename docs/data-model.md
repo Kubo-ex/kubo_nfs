@@ -12,6 +12,7 @@ api_clients ─┬─< taxpayers ─┬─< certificates ─┬─< certificate_
              │              │              └─< cancellations
              │              ├─< capture_cursors
              │              └─< fiscal_documents
+             ├── webhooks
              └─< outbox_events
 jobs · dps_counters · municipalities
 ```
@@ -24,10 +25,19 @@ CREATE TABLE api_clients (
   id                    uuid PRIMARY KEY,
   name                  text NOT NULL,
   api_key_hash          bytea NOT NULL UNIQUE,
-  webhook_url           text,
-  webhook_secret_enc    bytea,              -- cifrado (envelope)
   created_at            timestamptz NOT NULL DEFAULT now(),
   disabled_at           timestamptz
+);
+
+-- Um webhook por cliente
+CREATE TABLE webhooks (
+  api_client_id         uuid PRIMARY KEY REFERENCES api_clients(id),
+  url                   text NOT NULL,
+  secret_enc            bytea NOT NULL,     -- cifrado com a chave pública do worker
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  last_delivered_at     timestamptz,
+  last_failed_at        timestamptz,
+  last_failure          text
 );
 
 -- Contribuintes
@@ -228,13 +238,10 @@ CREATE TABLE outbox_events (
   api_client_id         uuid NOT NULL REFERENCES api_clients(id),
   type                  text NOT NULL,
   payload               jsonb NOT NULL,
-  attempts              int NOT NULL DEFAULT 0,
-  next_attempt_at       timestamptz NOT NULL DEFAULT now(),
-  delivered_at          timestamptz,
+  delivered_at          timestamptz,             -- novas tentativas ficam em jobs
   created_at            timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX outbox_events_feed ON outbox_events (api_client_id, id);
-CREATE INDEX outbox_events_pending ON outbox_events (next_attempt_at) WHERE delivered_at IS NULL;
 
 -- Referência: municípios
 CREATE TABLE municipalities (

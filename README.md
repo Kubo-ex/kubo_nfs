@@ -2,7 +2,7 @@
 
 Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSON; ele monta, assina e envia a nota à Sefin Nacional, e guarda o resultado. Todo o uso é pela API REST. Já aceita os grupos de IBS/CBS da reforma tributária.
 
-**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Documentação da API](#documentação-da-api) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
+**Índice:** [Situação](#situação) · [Mapa do caminho](#mapa-do-caminho) · [Arquitetura](#arquitetura) · [Passo a passo](#passo-a-passo-do-zero-à-primeira-nota) · [Receber avisos](#receber-avisos) · [Documentação da API](#documentação-da-api) · [Se algo der errado](#se-algo-der-errado) · [Referência](#referência) · [Desenvolvimento](#desenvolvimento)
 
 ## Situação
 
@@ -12,8 +12,8 @@ Motor open source de NFS-e no **padrão nacional**. Você envia um pedido em JSO
 |---|---|
 | Cadastro de contribuintes e custódia do certificado A1 | ✅ |
 | Emitir, consultar, baixar o XML e cancelar | ✅ com a Sefin simulada |
+| Webhooks e feed de eventos | ✅ |
 | Documentação interativa da API | ✅ |
-| Webhooks e feed de eventos | a fazer |
 | Captura das notas de serviços tomados | a fazer |
 | Substituição e DANFSe (PDF) | a fazer |
 
@@ -79,6 +79,7 @@ flowchart LR
   P -- "tarefas" --> W["Worker<br/>abre o certificado e assina"]
   W -- "resultados" --> P
   W -- "TLS com o certificado A1" --> S["Sefin Nacional"]
+  W -- "webhook assinado" --> C
 ```
 
 ### O que acontece em uma emissão
@@ -115,7 +116,7 @@ sequenceDiagram
 | Pasta | Conteúdo |
 |---|---|
 | `src/kubo_nfse/modules/` | um módulo por assunto, cada um com `domain/` (regras), `commands/` (mudam o estado) e `queries/` (só leem) |
-| `src/kubo_nfse/integrations/` | Sefin e cofre de certificados |
+| `src/kubo_nfse/integrations/` | Sefin, cofre de certificados e entrega de webhooks |
 | `src/kubo_nfse/platform/` | banco, fila, HTTP, criptografia e XML |
 | `resources/` | configuração, migrações e leiautes oficiais (XSD) |
 | `docs/` | arquitetura, decisões e especificações |
@@ -295,6 +296,41 @@ curl -s http://127.0.0.1:8080/v1/issuances/$ISSUANCE_ID/cancel \
 
 Para parar tudo, use `Ctrl+C` nos dois processos e `make down`. Os dados são mantidos.
 
+## Receber avisos
+
+Em vez de consultar cada emissão, você pode ser avisado por **webhook**. Cada cliente tem um, configurado pela API:
+
+```bash
+curl -s -X PUT http://127.0.0.1:8080/v1/webhook \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://seu-sistema.com.br/webhooks/nfse"}' | jq
+```
+
+O `secret` aparece **só nessa resposta**. Guarde-o: é com ele que seu sistema confere que o aviso veio daqui. Para testar, use `POST /v1/webhook/test` e veja o resultado em `GET /v1/webhook`.
+
+Cada aviso é um `POST` com o evento em JSON. No seu sistema:
+
+1. **Confira a assinatura** com o corpo exato que chegou, antes de ler o JSON. Em Python:
+
+   ```python
+   import hashlib, hmac, time
+
+   def valid(secret: str, headers, body: bytes) -> bool:
+       timestamp = headers["Kubo-Timestamp"]
+       signed = timestamp.encode() + b"." + body
+       expected = "v1=" + hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+       recent = abs(time.time() - int(timestamp)) < 300
+       return recent and hmac.compare_digest(expected, headers["Kubo-Signature"])
+   ```
+
+2. **Responda `2xx` em até 10 segundos** e processe depois. Sem isso, tentamos de novo por cerca de 24 horas.
+3. **Ignore repetidos** pelo `Kubo-Event-Id`, e não conte com a ordem de chegada.
+
+Nenhum aviso se perde: todos ficam em `GET /v1/events`, com ou sem webhook. Guarde o `next_cursor` e envie-o em `after` na próxima consulta.
+
+O endereço precisa ser `https://` e público. Para testar com um sistema na sua máquina, descomente `WEBHOOK_ALLOW_PRIVATE_NETWORK=true` no `.env` e reinicie a API e o worker.
+
 ## Documentação da API
 
 Com a API rodando, abra <http://127.0.0.1:8080/docs>. A página, feita com [Scalar](https://github.com/scalar/scalar), mostra todas as rotas, campos e erros, e permite testar as requisições. Ela não carrega nem envia nada para fora do serviço.
@@ -317,6 +353,7 @@ A especificação OpenAPI fica em `/openapi.json` ([arquivo](resources/docs/open
 | `422 invalid_input` | `details` mostra o problema de cada campo |
 | Parado em `received` ou `pending` | o worker não está rodando |
 | Certificado recusado: `different_holder` | o documento do certificado não é o da empresa cadastrada |
+| Aviso não chega | veja `last_failure` em `GET /v1/webhook`; `address_not_allowed` indica endereço interno |
 | Emissão `rejected` com `dps_number_taken` | outro sistema já usou esse número; escolha outra `series` |
 
 ## Referência
@@ -340,6 +377,10 @@ As de `/v1` exigem `Authorization: Bearer <chave>`: a do administrador em `/v1/c
 | `GET /v1/issuances/{id}/xml` | XML da nota |
 | `POST /v1/issuances/{id}/cancel` | cancelar |
 | `GET /v1/issuances/{id}/cancellation/xml` | XML do evento de cancelamento |
+| `PUT`, `GET`, `DELETE /v1/webhook` | configurar, consultar e remover o webhook |
+| `POST /v1/webhook/rotate-secret` | trocar o segredo |
+| `POST /v1/webhook/test` | enviar um evento de teste |
+| `GET /v1/events` | listar os eventos |
 
 A mesma instalação atende homologação e produção; quem escolhe é cada emissão ([ADR-0012](docs/adr/0012-ambiente-por-requisicao.md)). Os campos de cada rota estão em `/docs`, e as regras fiscais em [regras da DPS](docs/specs/regras-da-dps.md).
 

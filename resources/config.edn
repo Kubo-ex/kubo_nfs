@@ -1,6 +1,7 @@
 ;; Sem segredos aqui: eles vêm do ambiente.
 ;; #env      ["NOME" padrão]  texto
 ;; #env-int  ["NOME" padrão]  inteiro
+;; #env-flag   "NOME"         true ou false; ausente é false
 ;; #env-secret "NOME"         texto que nunca aparece em logs; NOME_FILE aponta para um arquivo
 ;;                            com o valor (ex.: credencial do systemd)
 {:db          {:jdbc-url #env ["DB_URL" "jdbc:postgresql://127.0.0.1:5543/kubo_nfse"]
@@ -13,6 +14,9 @@
                 :upload-private-key #env-secret "UPLOAD_PRIVATE_KEY"
                 ;; id:chave[,id:chave…]. A primeira cifra; as demais só abrem o que já existe.
                 :keks               #env-secret "CERTIFICATE_KEKS"}
+ ;; Aceita webhooks em http:// e em endereços internos. Só para desenvolvimento, ou se todos os
+ ;; clientes de API forem seus: com isso, um cliente pode fazer o worker acessar a rede interna.
+ :webhooks    {:private-network-allowed? #env-flag "WEBHOOK_ALLOW_PRIVATE_NETWORK"}
  ;; Só loopback por padrão: o TLS fica no proxy reverso.
  :http        {:host #env ["HTTP_HOST" "127.0.0.1"]
                :port #env-int ["HTTP_PORT" 8080]}

@@ -19,8 +19,9 @@ Recursos iniciais:
 - `GET /v1/issuances/{id}/xml`, `GET /v1/issuances/{id}/cancellation/xml`, `GET /v1/documents/{id}/xml`
 - `POST /v1/taxpayers/{id}/capture` (dispara captura), `GET /v1/documents?taxpayer_id=…&since=…`
 - `GET /v1/events?after=<cursor>` (feed)
+- `PUT`, `GET`, `DELETE /v1/webhook`, `POST /v1/webhook/rotate-secret`, `POST /v1/webhook/test` (acrescentado em 2026-12-29: um webhook por cliente)
 
-**Eventos** (`issuance.authorized`, `issuance.rejected`, `issuance.failed`, `issuance.canceled`, `issuance.cancellation_rejected`, `issuance.cancellation_failed`, `issuance.substituted`, `document.captured`, `certificate.activated`, `certificate.rejected`, `certificate.expiring`):
+**Eventos** (`issuance.authorized`, `issuance.rejected`, `issuance.failed`, `issuance.canceled`, `issuance.cancellation_rejected`, `issuance.cancellation_failed`, `issuance.substituted`, `document.captured`, `certificate.activated`, `certificate.rejected`, `certificate.expiring`, `webhook.test`):
 - Entregues por **webhook**: `POST` na URL do cliente, corpo JSON, cabeçalhos `Kubo-Event-Id`, `Kubo-Timestamp` e `Kubo-Signature` (HMAC-SHA256 de `timestamp.corpo` com o segredo do cliente).
 - Retry com espera exponencial por até 24 h; o cliente deve tratar eventos de forma idempotente pelo `Kubo-Event-Id`.
 - **Feed `/v1/events`** com cursor para recuperar qualquer evento perdido.

@@ -61,7 +61,10 @@ Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platfo
 - **Entrega "pelo menos uma vez":** um job pode rodar de novo se o worker cair antes de gravar o resultado. Todo tratador precisa ser seguro se repetido.
 - **Novas tentativas:** 5 s, 10 s, 20 s… até 1 h, com variação aleatória de até 20% e 20 tentativas por padrão.
 - **Worker que caiu:** depois de `WORKER_LOCK_TIMEOUT_MS` (10 min) o job volta para a fila. Nenhum job pode durar mais que isso; toda chamada externa precisa de timeout.
-- **Registrar um evento:** `record!` só funciona dentro de uma transação e deve ser o último passo dela.
+- **Registrar um evento:** `record!` só funciona dentro de uma transação e deve ser o último passo dela. Também agenda a entrega.
+- **Entrega por webhook:** um job por evento, na fila `webhooks`, separada para que um cliente lento não atrase emissões. São 32 tentativas em cerca de 24 horas; depois o evento continua no feed. Pode chegar repetido ou fora de ordem.
+- **Segredo do webhook:** cifrado com a chave pública de envio. A API o mostra uma vez e não consegue lê-lo; só o worker abre. Se essa chave for trocada, cada cliente precisa gerar outro segredo.
+- **Endereço do webhook:** é escolhido pelo cliente, então o worker só conecta em IP público, no mesmo IP que conferiu, com HTTPS e sem seguir redirecionamento. `WEBHOOK_ALLOW_PRIVATE_NETWORK=true` libera a rede interna.
 
 ## Fluxo de emissão
 

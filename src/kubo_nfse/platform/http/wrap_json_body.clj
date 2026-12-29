@@ -23,10 +23,12 @@
     (catch StackOverflowError _ nil)))
 
 (defn wrap-json-body
-  "Em POST, PUT e PATCH, lê o corpo JSON em `:json`, com chaves kebab-case."
+  "Em POST, PUT e PATCH, lê o corpo JSON em `:json`, com chaves kebab-case. Uma rota com
+  `:no-body? true` dispensa o corpo."
   [handler]
   (fn [{:keys [request-method ^InputStream body] :as request}]
-    (if-not (#{:post :put :patch} request-method)
+    (if (or (not (#{:post :put :patch} request-method))
+            (get-in request [:reitit.core/match :data :no-body?]))
       (handler request)
       (if-not (json-content? request)
         (error-response/build 415 "unsupported_media_type" "Envie o corpo como application/json.")

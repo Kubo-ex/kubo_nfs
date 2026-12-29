@@ -24,6 +24,8 @@
                    [:upload-public-key [:maybe NonBlank]]
                    [:upload-private-key [:maybe [:fn secret/secret?]]]
                    [:keks [:maybe [:fn secret/secret?]]]]]
+   [:webhooks [:map {:closed true}
+               [:private-network-allowed? :boolean]]]
    [:http [:map {:closed true}
            [:host NonBlank]
            [:port [:int {:min 0 :max 65535}]]]]
@@ -55,6 +57,11 @@
                    (or (parse-long v)
                        (throw (ex-info (str name " deve ser um número inteiro") {:variable name})))
                    default))
+   'env-flag   (fn [name]
+                 (case (lookup env name)
+                   (nil "false") false
+                   "true"        true
+                   (throw (ex-info (str name " deve ser true ou false") {:variable name}))))
    'env-secret (fn [name]
                  (some-> (or (lookup env name) (read-file env (str name "_FILE"))) secret/secret))})
 

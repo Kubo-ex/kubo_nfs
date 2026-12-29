@@ -33,6 +33,11 @@
   (testing "porta que não é número"
     (is (str/includes? (error-message {"DB_PASSWORD" "x" "HTTP_PORT" "abc"}) "HTTP_PORT"))))
 
+(deftest flags
+  (let [allowed? #(get-in (config/parse text (merge {"DB_PASSWORD" "x"} %)) [:webhooks :private-network-allowed?])]
+    (is (= [false false true] (map allowed? [{} {"WEBHOOK_ALLOW_PRIVATE_NETWORK" "false"} {"WEBHOOK_ALLOW_PRIVATE_NETWORK" "true"}])))
+    (is (str/includes? (error-message {"DB_PASSWORD" "x" "WEBHOOK_ALLOW_PRIVATE_NETWORK" "sim"}) "true ou false"))))
+
 (deftest admin-key
   (is (nil? (get-in (config/parse text {"DB_PASSWORD" "x"}) [:admin :api-key])) "opcional")
   (let [message (error-message {"DB_PASSWORD" "x" "ADMIN_API_KEY" "curta"})]

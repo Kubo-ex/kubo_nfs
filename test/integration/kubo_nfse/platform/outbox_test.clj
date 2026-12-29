@@ -30,11 +30,11 @@
                    (enqueue/enqueue! tx {:kind "mudança"})
                    (record/record! tx (event client 1))
                    (if fail? (throw (Exception. "desfaz")) :confirmado)))
-        jobs   #(count (query/run! *ds* {:select [:id] :from :jobs}))]
+        jobs   #(map :kind (query/run! *ds* {:select [:kind] :from :jobs :order-by [:id]}))]
     (is (thrown? Exception (change true)))
-    (is (= [0 []] [(jobs) (recorded)]) "nenhum dos dois")
+    (is (= [[] []] [(jobs) (recorded)]) "nenhum dos dois")
     (is (= :confirmado (change false)))
-    (is (= [1 [1]] [(jobs) (recorded)]) "os dois")))
+    (is (= [["mudança" "deliver_event"] [1]] [(jobs) (recorded)]) "os dois, e a entrega")))
 
 (deftest refuses-to-record-outside-a-transaction
   (let [client (create-client!)]

@@ -11,6 +11,7 @@
    [kubo-nfse.support.issuer :as issuer]
    [kubo-nfse.support.openapi :as openapi]
    [kubo-nfse.support.pfx :as pfx]
+   [kubo-nfse.support.receiver :refer [with-receiver]]
    [kubo-nfse.support.wait :as wait]
    [kubo-nfse.system :as system])
   (:import
@@ -23,7 +24,8 @@
 (def ^:private admin-key "kubo_nfse_chave-de-administrador-dos-testes")
 
 (defn- with-api [f]
-  (let [system (system/start! :api {:admin        {:api-key (secret/secret admin-key)}
+  (let [system (system/start! :api {:webhooks     {:private-network-allowed? true}
+                                    :admin        {:api-key (secret/secret admin-key)}
                                     :certificates (custody/api-config)
                                     :db           database/*config*
                                     :http         {:host "127.0.0.1" :port 0}})
@@ -101,6 +103,44 @@
                              (request "DELETE" (str "/v1/clients/" (get-in created [:body :id])) key nil)]))))
       (is (= 401 (:status (request "POST" "/v1/taxpayers" admin-key taxpayer))))
       (is (= 1 (count (query/run! *ds* {:select [:*] :from :api-clients})))))))
+
+(deftest webhook-and-events
+  (with-receiver {}
+    (fn [port requests]
+      (let [{:keys [api-key]} (create-client!)
+            other   (:api-key (create-client!))
+            url     (str "http://127.0.0.1:" port "/w")
+            put     #(request "PUT" "/v1/webhook" api-key {:url %})
+            shown   #(request "GET" "/v1/webhook" api-key nil)
+            worker  (system/start! :worker {:certificates (custody/worker-config)
+                                            :db           database/*config*
+                                            :webhooks     {:private-network-allowed? true}
+                                            :worker       {:id "teste" :heartbeat-interval-ms 1000 :concurrency 2
+                                                           :poll-interval-ms 50 :lock-timeout-ms 60000}})]
+        (try
+          (is (= [404 404 404 404] (map :status [(shown) (request "DELETE" "/v1/webhook" api-key nil)
+                                                 (request "POST" "/v1/webhook/test" api-key nil)
+                                                 (request "POST" "/v1/webhook/rotate-secret" api-key nil)])))
+          (is (= [422 422] (map (comp :status put) ["ftp://x" nil])))
+          (let [created (put url)]
+            (is (= [201 ["no-store"]] [(:status created) (get-in created [:headers "cache-control"])]))
+            (is (str/starts-with? (get-in created [:body :secret]) "whsec_"))
+            (is (= [200 {:url url}] ((juxt :status :body) (put url))))
+            (is (not (str/includes? (pr-str (shown)) (get-in created [:body :secret])))))
+          (let [{:keys [status body]} (request "POST" "/v1/webhook/test" api-key nil)]
+            (is (= 202 status))
+            (is (wait/until #(some? (get-in (shown) [:body :last_delivered_at]))) "entregue pelo worker")
+            (is (= [(:id body)] (map #(get-in % [:headers "Kubo-event-id"]) @requests)))
+            (let [events (request "GET" "/v1/events?limit=10" api-key nil)]
+              (is (= [[(:id body) "webhook.test"]] (map (juxt :id :type) (get-in events [:body :events]))))
+              (is (= [] (get-in (request "GET" (str "/v1/events?after=" (get-in events [:body :next_cursor])) api-key nil)
+                                [:body :events])))))
+          (is (= [] (get-in (request "GET" "/v1/events" other nil) [:body :events])))
+          (is (= 422 (:status (request "GET" "/v1/events?limit=0" api-key nil))))
+          (is (= 200 (:status (request "POST" "/v1/webhook/rotate-secret" api-key nil))))
+          (is (= [404 200 404] (map :status [(request "GET" "/v1/webhook" other nil)
+                                             (request "DELETE" "/v1/webhook" api-key nil) (shown)])))
+          (finally (system/stop! worker)))))))
 
 (deftest documentation
   (let [fetch (fn [path]

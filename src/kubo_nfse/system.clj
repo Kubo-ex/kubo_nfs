@@ -10,6 +10,8 @@
    [kubo-nfse.modules.certificates.jobs :as certificates-jobs]
    [kubo-nfse.modules.certificates.routes :as certificates-routes]
    [kubo-nfse.modules.documentation.routes :as documentation-routes]
+   [kubo-nfse.modules.events.jobs :as events-jobs]
+   [kubo-nfse.modules.events.routes :as events-routes]
    [kubo-nfse.modules.issuance.jobs :as issuance-jobs]
    [kubo-nfse.modules.issuance.routes :as issuance-routes]
    [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
@@ -40,12 +42,18 @@
     :api    {::db   (:db config)
              ::http (assoc (:http config)
                            :db          (ig/ref ::db)
+                           :private-network-allowed? (get-in config [:webhooks :private-network-allowed?])
                            :admin-api-key (get-in config [:admin :api-key])
                            :upload-public-key (get-in config [:certificates :upload-public-key]))}
     :worker {::db        (:db config)
              ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
              ::rescue    (assoc (:worker config) :db (ig/ref ::db))
              ::resuming  {:db (ig/ref ::db)}
+             ::webhooks  {:db (ig/ref ::db)
+                          :id (get-in config [:worker :id])
+                          :poll-interval-ms (get-in config [:worker :poll-interval-ms])
+                          :private-network-allowed? (get-in config [:webhooks :private-network-allowed?])
+                          :upload-private-key (get-in config [:certificates :upload-private-key])}
              ::queue     (merge (:worker config)
                                 (select-keys (:certificates config) [:keks :upload-private-key])
                                 ;; `:sefin` só vem na configuração dos testes.
@@ -83,11 +91,13 @@
          cat
          [(taxpayers-routes/routes deps)
           (certificates-routes/routes deps)
-          (issuance-routes/routes deps)])])
+          (issuance-routes/routes deps)
+          (events-routes/routes deps)])])
 
-(defmethod ig/init-key ::http [_ {:keys [db host port admin-api-key upload-public-key]}]
+(defmethod ig/init-key ::http [_ {:keys [db host port admin-api-key private-network-allowed? upload-public-key]}]
   (jetty/run-jetty (handler/build (routes {:ds                db
                                            :admin-api-key     admin-api-key
+                                           :private-network-allowed? private-network-allowed?
                                            :upload-public-key (custody-keys/public-key upload-public-key)}))
                    {:host host :port port :join? false :send-server-version? false}))
 
@@ -132,4 +142,21 @@
                      :poll-interval-ms poll-interval-ms}))
 
 (defmethod ig/halt-key! ::queue [_ queue]
+  (runner/stop! queue shutdown-timeout-ms))
+
+(def ^:private webhook-concurrency
+  "Entregas quase só esperam a rede."
+  16)
+
+(defmethod ig/init-key ::webhooks [_ {:keys [db id poll-interval-ms private-network-allowed? upload-private-key]}]
+  (runner/start! db {:queue            "webhooks"
+                     :handlers         (events-jobs/handlers
+                                        {:ds                       db
+                                         :private-network-allowed? private-network-allowed?
+                                         :upload-private-key       (custody-keys/private-key upload-private-key)})
+                     :worker-id        id
+                     :concurrency      webhook-concurrency
+                     :poll-interval-ms poll-interval-ms}))
+
+(defmethod ig/halt-key! ::webhooks [_ queue]
   (runner/stop! queue shutdown-timeout-ms))

@@ -56,7 +56,7 @@
   "Diferenças entre uma resposta real e a documentada. `body` é o JSON com chaves em texto."
   [method path status body]
   (let [operation (some (fn [[template operations]]
-                          (when (matches? template path) (get operations (str/lower-case method))))
+                          (when (matches? template (first (str/split path #"\?"))) (get operations (str/lower-case method))))
                         (get @spec "paths"))
         response  (resolve-ref (get-in operation ["responses" (str status)]))]
     (cond

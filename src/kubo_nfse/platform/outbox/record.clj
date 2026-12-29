@@ -1,7 +1,8 @@
 (ns kubo-nfse.platform.outbox.record
   (:require
    [kubo-nfse.platform.db.jsonb :as jsonb]
-   [kubo-nfse.platform.db.query :as query])
+   [kubo-nfse.platform.db.query :as query]
+   [kubo-nfse.platform.queue.enqueue :refer [enqueue!]])
   (:import
    (java.sql Connection)))
 
@@ -9,8 +10,13 @@
   (and (instance? Connection connectable)
        (not (.getAutoCommit ^Connection connectable))))
 
+(def ^:private delivery-attempts
+  "Com a espera da fila (dobra até 1 hora), cobre cerca de 24 horas (ADR-0006)."
+  32)
+
 (defn record!
-  "Registra um evento para o cliente de API, na mesma transação da mudança de estado.
+  "Registra um evento para o cliente de API e agenda a entrega ao webhook, na mesma transação da
+  mudança de estado.
   Lança exceção fora de uma transação. Devolve o `event-id`.
 
   Chame como **último passo** da transação. O bloqueio por cliente faz os ids aparecerem em
@@ -25,4 +31,8 @@
                                    :api-client-id api-client-id
                                    :type          type
                                    :payload       (jsonb/encode payload)}]})
+    (enqueue! tx {:queue        "webhooks"
+                  :kind         "deliver_event"
+                  :payload      {:event-id (str event-id)}
+                  :max-attempts delivery-attempts})
     event-id))

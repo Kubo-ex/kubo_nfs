@@ -10,16 +10,38 @@ Página de documentação técnica (16/12/2026): produção tem **dois endpoints
 ## API da Sefin Nacional
 | Operação | Rota | Confiança |
 |---|---|---|
-| Emitir | `POST /nfse`, corpo `{"dpsXmlGZipB64": "…"}`, resposta síncrona com `chaveAcesso` e `nfseXmlGZipB64` | 🟡 projetos open source; Swagger exige certificado |
+| Emitir | `POST /nfse`, corpo `{"dpsXmlGZipB64": "…"}`, resposta síncrona | 🟢 Swagger da Sefin (cópia pública) |
 | Consultar NFS-e | `GET /nfse/{chaveAcesso}` | 🟢 manual Municípios v1.2 |
 | Chave a partir da DPS | `GET /dps/{id}` | 🟢 idem |
 | DPS já virou nota? | `HEAD /dps/{id}` | 🟢 idem |
 | Registrar evento | `POST /nfse/{chaveAcesso}/eventos`, síncrono, XML do pedido assinado dentro do JSON | 🟢 idem, item 1.4 |
 | Listar eventos | `GET /nfse/{chave}/eventos[/{tipo}[/{seq}]]` | 🟢 idem |
 
-Hosts 🟡: `https://sefin.producaorestrita.nfse.gov.br/SefinNacional` (homologação) e `https://sefin.nfse.gov.br/SefinNacional` (produção). Autenticação por mTLS com o A1.
+Hosts 🟢: `https://sefin.producaorestrita.nfse.gov.br/SefinNacional` (homologação) e `https://sefin.nfse.gov.br/SefinNacional` (produção).
 
-**Uso no retry:** depois de timeout, chamar `HEAD /dps/{id}` antes de reenviar. Se existir, buscar a chave em `GET /dps/{id}`. Isso confirma o passo "consultar antes de reenviar" da arquitetura.
+Fonte do contrato: Swagger "API NFS-e - Sefin Nacional v1", que exige certificado no site oficial; lido em 2026-12-29 na cópia do projeto [nfse-nacional/nfse-php](https://github.com/nfse-nacional/nfse-php/tree/main/references/api-specs). Reconferir na origem quando houver certificado de teste.
+
+### Respostas
+| Pedido | HTTP | Corpo |
+|---|---|---|
+| Emitir | 201 | `tipoAmbiente`, `idDps`, `chaveAcesso`, `nfseXmlGZipB64`, `alertas[]` |
+| Emitir | 400 | `erros[]` com `codigo`, `descricao`, `complemento` |
+| Emitir | 403 | certificado recusado |
+| Emitir | 500 | falha no processamento |
+| `GET /dps/{id}` | 200 / 404 | `idDps` e `chaveAcesso` / `erro` |
+| `GET /nfse/{chave}` | 200 / 404 | `chaveAcesso` e `nfseXmlGZipB64` / `erro` |
+
+Há relatos de `Codigo` e `Descricao` com maiúscula 🟡: lemos as chaves sem diferenciar.
+
+### Conexão
+- mTLS com o A1. Os servidores usam TLS 1.2 e certificados em que o JDK já confia 🟢.
+- O servidor (IIS) completa a conexão sem pedir certificado e responde 403 🟢; tudo indica que o pede por renegociação depois de ler a requisição 🟡. Nosso cliente suporta as duas formas, testadas com um servidor local.
+- Não usar `HttpsURLConnection`: ele reenvia o `POST` sozinho quando a conexão cai.
+
+### Quando a resposta não chega
+Timeout, 500, conexão cortada ou resposta que não corresponde à DPS viram `:unknown-result`: **a nota pode existir**. Antes de reenviar, `GET /dps/{id}`. Só um 404 com o JSON da Sefin prova que não há nota.
+
+A recusa `E0014` 🟡 significa que já existe nota para a mesma série e número: também leva à consulta por DPS, não a um erro para o cliente.
 
 ## Eventos (`tiposEventos_v1.02.xsd`) 🟢
 | Código | Evento | Quem usa |

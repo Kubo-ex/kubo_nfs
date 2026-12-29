@@ -5,8 +5,8 @@
 ## Marco 0 — Validar as especificações oficiais ✅ (2026-12-17)
 Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 - 🟢 ID da DPS (45), chave de acesso (50, alfanumérica), CNPJ alfanumérico, posição da assinatura, eventos, consultas por DPS, captura por NSU (lotes de 50, espera de 1 h), DANFSe gerado por nós, comportamento do R2.
-- 🟡 Rota de emissão (`POST /nfse`, gzip + base64) e algoritmos da assinatura: confirmar na primeira emissão em homologação.
-- 🔴 Pendências que dependem de certificado A1 de teste: Swagger da Sefin e do ADN para contribuintes, requisitos de cadastro em produção restrita.
+- 🟢 Rota de emissão (`POST /nfse`, gzip + base64). 🟡 Algoritmos da assinatura: confirmar na primeira emissão em homologação.
+- 🔴 Pendências que dependem de certificado A1 de teste: Swagger do ADN para contribuintes, requisitos de cadastro em produção restrita.
 - 🔴 Calendário de desligamento do leiaute 1.01; regras do `emitRepres` (emissão por procurador).
 
 ## Marco 1 — Emissão em homologação ([ADR-0008](adr/0008-primeiro-marco-emissao-homologacao.md))
@@ -16,7 +16,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 4. ✅ Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro, revogação. Falta recifrar por job na troca da KEK.
 5. Armazenamento de XML no R2: cliente S3 próprio (SigV4), cifragem no cliente, `PUT` condicional, bucket lock, medição de órfãos e verificação (ADR-0009, ADR-0010).
 6. ✅ Domínio: montagem da DPS e validação no XSD, ID da DPS, máquina de estados. O que é emitido e as regras a confirmar: [specs/regras-da-dps.md](specs/regras-da-dps.md).
-7. Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin.
+7. ✅ Assinatura XMLDSig + validação XSD + cliente mTLS da Sefin (emitir, consultar por DPS e por chave). Falta provar contra a Sefin real, com certificado de teste.
 8. `POST /v1/issuances` → emitir, consultar, cancelar em homologação.
 9. Webhooks HMAC + feed `/v1/events`.
 10. Especificação OpenAPI do `/v1`.

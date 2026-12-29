@@ -38,7 +38,7 @@ jobs:
             ~/.gitlibs
           key: deps-${{ hashFiles('deps.edn') }}
       - run: make lint
-      - run: make fmt-check
-      - run: make test-unit
-      - run: make test-integration
+      - run: make fmt.check
+      - run: make test.unit
+      - run: make test.integration
       - run: make build

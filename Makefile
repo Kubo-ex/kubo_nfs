@@ -26,30 +26,30 @@ worker: ## Roda o worker
 	clojure -M:run worker
 
 ##@ Clientes da API
-.PHONY: client client-rotate client-disable
+.PHONY: client client.rotate client.disable
 client: ## Cria um cliente e mostra a chave: make client NAME="Kubo"
 	@: $(if $(NAME),,$(error Informe NAME, ex.: make client NAME="Kubo"))
 	@clojure -M:run create-client "$(NAME)"
-client-rotate: ## Troca a chave de um cliente: make client-rotate ID=...
+client.rotate: ## Troca a chave de um cliente: make client.rotate ID=...
 	@: $(if $(ID),,$(error Informe ID))
 	@clojure -M:run rotate-client-key "$(ID)"
-client-disable: ## Bloqueia um cliente: make client-disable ID=...
+client.disable: ## Bloqueia um cliente: make client.disable ID=...
 	@: $(if $(ID),,$(error Informe ID))
 	@clojure -M:run disable-client "$(ID)"
 
 ##@ Qualidade
-.PHONY: check test test-unit test-integration lint fmt fmt-check
-check: lint fmt-check test ## Lint, formatação e testes (mais rápido com make -j4 check)
-test: test-unit test-integration ## Roda todos os testes
-test-unit: ## Roda os testes sem banco
+.PHONY: check test test.unit test.integration lint fmt fmt.check
+check: lint fmt.check test ## Lint, formatação e testes (mais rápido com make -j4 check)
+test: test.unit test.integration ## Roda todos os testes
+test.unit: ## Roda os testes sem banco
 	clojure -M:test:unit
-test-integration: ## Roda os testes com PostgreSQL (precisa de make up)
+test.integration: ## Roda os testes com PostgreSQL (precisa de make up)
 	clojure -M:test:integration
 lint: ## Analisa o código com clj-kondo
 	clojure -M:lint
 fmt: ## Formata o código
 	clojure -M:fmt fix $(SOURCES)
-fmt-check: ## Confere a formatação sem alterar
+fmt.check: ## Confere a formatação sem alterar
 	clojure -M:fmt check $(SOURCES)
 
 ##@ Entrega
@@ -61,4 +61,4 @@ build: ## Gera target/kubo_nfse.jar
 help:
 	@awk 'BEGIN {FS = ":.*## "} \
 	  /^##@/ {printf "\n%s\n", substr($$0, 5)} \
-	  /^[a-z-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	  /^[a-z.]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)

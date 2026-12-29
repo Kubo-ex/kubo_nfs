@@ -11,4 +11,9 @@
  :http        {:host #env ["HTTP_HOST" "127.0.0.1"]
                :port #env-int ["HTTP_PORT" 8080]}
  :worker      {:id                    #env ["WORKER_ID" "worker-1"]
-               :heartbeat-interval-ms #env-int ["WORKER_HEARTBEAT_MS" 15000]}}
+               :heartbeat-interval-ms #env-int ["WORKER_HEARTBEAT_MS" 15000]
+               :concurrency           #env-int ["WORKER_CONCURRENCY" 4]
+               :poll-interval-ms      #env-int ["WORKER_POLL_MS" 1000]
+               ;; Precisa ser maior que a duração de qualquer job: depois disso ele é
+               ;; considerado abandonado e volta para a fila.
+               :lock-timeout-ms       #env-int ["WORKER_LOCK_TIMEOUT_MS" 600000]}}

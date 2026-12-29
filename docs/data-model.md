@@ -164,9 +164,11 @@ CREATE TABLE jobs (
   locked_at             timestamptz,
   locked_by             text,
   last_error            text,
-  created_at            timestamptz NOT NULL DEFAULT now()
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  finished_at           timestamptz
 );
-CREATE INDEX jobs_ready ON jobs (queue, run_at) WHERE state = 'available';
+CREATE INDEX jobs_ready ON jobs (queue, run_at, id) WHERE state = 'available';
+CREATE INDEX jobs_running ON jobs (locked_at) WHERE state = 'running';
 CREATE UNIQUE INDEX jobs_unique ON jobs (unique_key) WHERE unique_key IS NOT NULL AND state IN ('available','running');
 
 -- Outbox de eventos para webhooks e feed (ADR-0005, ADR-0006)
@@ -181,7 +183,8 @@ CREATE TABLE outbox_events (
   delivered_at          timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX outbox_pending ON outbox_events (next_attempt_at) WHERE delivered_at IS NULL;
+CREATE INDEX outbox_events_feed ON outbox_events (api_client_id, id);
+CREATE INDEX outbox_events_pending ON outbox_events (next_attempt_at) WHERE delivered_at IS NULL;
 
 -- Referência: municípios
 CREATE TABLE municipalities (
@@ -202,6 +205,8 @@ CREATE TABLE municipalities (
 | Um certificado ativo por contribuinte | índice único parcial `one_active_certificate` |
 | Histórico e auditoria imutáveis | papel da aplicação sem `UPDATE`/`DELETE` em `issuance_events`, `certificate_usage` |
 | Mudança de estado sempre notificada | `issuances` + `issuance_events` + `outbox_events` na mesma transação |
+| Leitor do feed não pula eventos | `outbox/record!` bloqueia por cliente até o fim da transação: ids ficam visíveis em ordem |
+| Só quem detém a reserva encerra um job | `UPDATE` condicionado a `locked_by` e `attempts` |
 | XML nunca alterado | objeto no R2 endereçado por SHA-256, `PUT` condicional sem sobrescrita, AAD com o hash (ADR-0009) |
 | Isolamento entre clientes | todo comando/consulta recebe o `api_client_id` autenticado e filtra por ele |
 

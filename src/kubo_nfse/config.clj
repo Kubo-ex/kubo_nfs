@@ -23,7 +23,10 @@
            [:port [:int {:min 0 :max 65535}]]]]
    [:worker [:map {:closed true}
              [:id NonBlank]
-             [:heartbeat-interval-ms [:int {:min 100}]]]]])
+             [:heartbeat-interval-ms [:int {:min 100}]]
+             [:concurrency [:int {:min 1 :max 100}]]
+             [:poll-interval-ms [:int {:min 10}]]
+             [:lock-timeout-ms [:int {:min 100}]]]]])
 
 (defn- lookup
   "Variável vazia conta como ausente."

@@ -7,6 +7,8 @@
    [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
    [kubo-nfse.platform.db.datasource :as datasource]
    [kubo-nfse.platform.http.handler :as handler]
+   [kubo-nfse.platform.queue.rescue :as rescue]
+   [kubo-nfse.platform.queue.runner :as runner]
    [kubo-nfse.platform.scheduler :as scheduler]
    [ring.adapter.jetty :as jetty])
   (:import
@@ -17,7 +19,9 @@
     :api    {::db   (:db config)
              ::http (assoc (:http config) :db (ig/ref ::db))}
     :worker {::db        (:db config)
-             ::heartbeat (assoc (:worker config) :db (ig/ref ::db))}))
+             ::heartbeat (assoc (:worker config) :db (ig/ref ::db))
+             ::rescue    (assoc (:worker config) :db (ig/ref ::db))
+             ::queue     (assoc (:worker config) :db (ig/ref ::db))}))
 
 (defn- halt-quietly! [system]
   (try (ig/halt! system) (catch Exception _ nil)))
@@ -53,3 +57,26 @@
 
 (defmethod ig/halt-key! ::heartbeat [_ executor]
   (scheduler/stop! executor))
+
+(defmethod ig/init-key ::rescue [_ {:keys [db lock-timeout-ms]}]
+  (scheduler/start! "recuperação de jobs abandonados" (quot lock-timeout-ms 2)
+                    #(rescue/rescue-abandoned! db lock-timeout-ms)))
+
+(defmethod ig/halt-key! ::rescue [_ executor]
+  (scheduler/stop! executor))
+
+(def ^:private job-handlers
+  "Tipo de job → tratador. Cada módulo acrescenta os seus."
+  {})
+
+(def ^:private shutdown-timeout-ms 30000)
+
+(defmethod ig/init-key ::queue [_ {:keys [db id concurrency poll-interval-ms]}]
+  (runner/start! db {:queue            "default"
+                     :handlers         job-handlers
+                     :worker-id        id
+                     :concurrency      concurrency
+                     :poll-interval-ms poll-interval-ms}))
+
+(defmethod ig/halt-key! ::queue [_ queue]
+  (runner/stop! queue shutdown-timeout-ms))

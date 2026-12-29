@@ -46,6 +46,17 @@ kubo_nfse/
 
 Regras, dependências permitidas e o contrato de comandos e consultas: [ADR-0011](adr/0011-modulos-e-cqrs-leve.md). Em resumo: `domain/` é puro; comandos mudam estado e consultas só leem; nenhuma chamada externa com transação aberta; o teste de arquitetura verifica as camadas.
 
+## Fila de jobs e eventos
+
+Implementação do [ADR-0005](adr/0005-fila-e-outbox-no-postgres.md), em `platform/queue/` e `platform/outbox/`.
+
+- **Criar um job:** `enqueue!` com a conexão da transação do comando. `:unique-key` impede dois jobs iguais pendentes ou em execução.
+- **Tratar um job:** cada módulo declara os seus em `jobs.clj`, e `system.clj` os reúne. O tratador devolve `{:ok …}`, `{:error …}` (tenta de novo) ou `{:error {:permanent? true …}}` (encerra).
+- **Entrega "pelo menos uma vez":** um job pode rodar de novo se o worker cair antes de gravar o resultado. Todo tratador precisa ser seguro se repetido.
+- **Novas tentativas:** 5 s, 10 s, 20 s… até 1 h, com variação aleatória de até 20% e 20 tentativas por padrão.
+- **Worker que caiu:** depois de `WORKER_LOCK_TIMEOUT_MS` (10 min) o job volta para a fila. Nenhum job pode durar mais que isso; toda chamada externa precisa de timeout.
+- **Registrar um evento:** `record!` só funciona dentro de uma transação e deve ser o último passo dela.
+
 ## Fluxo de emissão
 
 1. `POST /v1/issuances` com `Idempotency-Key` → `issuance/commands/request_issuance.clj`:
@@ -83,7 +94,7 @@ Job recorrente por contribuinte com `can_query`: lê `capture_cursors.last_nsu`,
 - Chave de API guardada só como hash; comparação em tempo constante.
 - Processo `api` sem a KEK; certificado em claro só na memória do worker (ADR-0007).
 - Parser XML com DTD e entidades externas desabilitadas (proteção contra XXE).
-- Logs sem certificado, senha, chave de API ou XML completo de contribuinte.
+- Logs sem certificado, senha, chave de API ou XML completo de contribuinte. Os dados de um `ex-info` aparecem no log: nunca coloque neles valores sensíveis fora de um `Secret`.
 - XMLs cifrados no cliente (AES-256-GCM, DEK por objeto) antes de ir para o R2; `XML_KEK` em `api` e `worker`, separada da chave dos certificados (ADR-0009).
 - Repositório público: `.gitignore` bloqueia `.pfx`, `.p12`, `.pem`, `.key`, `.env`; fixtures só anonimizadas.
 

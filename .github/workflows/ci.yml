@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: kubo_nfse
+          POSTGRES_PASSWORD: kubo_nfse_dev
+          POSTGRES_DB: kubo_nfse
+        ports: ["5543:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kubo_nfse"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: DeLaGuardo/setup-clojure@13.8.0
+        with:
+          cli: 1.12.5.1654
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: deps-${{ hashFiles('deps.edn') }}
+      - run: clojure -M:lint
+      - run: clojure -M:fmt check src test build.clj
+      - run: clojure -M:test:unit
+      - run: clojure -M:test:integration
+      - run: clojure -T:build uber

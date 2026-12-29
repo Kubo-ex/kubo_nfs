@@ -10,7 +10,7 @@ Resultado em [`docs/specs/`](specs/README.md); XSDs 1.02 em `resources/xsd/`.
 - 🔴 Calendário de desligamento do leiaute 1.01; regras do `emitRepres` (emissão por procurador).
 
 ## Marco 1 — Emissão em homologação ([ADR-0008](adr/0008-primeiro-marco-emissao-homologacao.md))
-1. Fundação: `deps.edn`, Integrant, config, migrações, CI (testes + lint), processos `api` e `worker`.
+1. ✅ Fundação: `deps.edn`, Integrant, config, migrações, CI (testes + lint), processos `api` e `worker`. O esquema entra por migração junto com cada item abaixo.
 2. Fila de jobs e outbox no Postgres.
 3. Clientes de API (chave por hash) e contribuintes.
 4. Custódia do A1: envelope AES-256-GCM, KEK só no worker, auditoria, upload seguro.

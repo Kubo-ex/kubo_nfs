@@ -1,0 +1,14 @@
+;; Sem segredos aqui: eles vêm do ambiente.
+;; #env      ["NOME" padrão]  texto
+;; #env-int  ["NOME" padrão]  inteiro
+;; #env-secret "NOME"         texto que nunca aparece em logs
+{;; O padrão é homologação; produção precisa ser pedida explicitamente.
+ :environment #env ["KUBO_NFSE_ENVIRONMENT" "homologation"]
+ :db          {:jdbc-url #env ["DB_URL" "jdbc:postgresql://127.0.0.1:5543/kubo_nfse"]
+               :user     #env ["DB_USER" "kubo_nfse"]
+               :password #env-secret "DB_PASSWORD"}
+ ;; Só loopback por padrão: o TLS fica no proxy reverso.
+ :http        {:host #env ["HTTP_HOST" "127.0.0.1"]
+               :port #env-int ["HTTP_PORT" 8080]}
+ :worker      {:id                    #env ["WORKER_ID" "worker-1"]
+               :heartbeat-interval-ms #env-int ["WORKER_HEARTBEAT_MS" 15000]}}

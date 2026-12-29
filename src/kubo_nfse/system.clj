@@ -1,0 +1,55 @@
+(ns kubo-nfse.system
+  "Componentes de cada processo (ADR-0011): `api` e `worker` partem do mesmo código,
+  mas cada um só recebe a configuração que usa."
+  (:require
+   [integrant.core :as ig]
+   [kubo-nfse.modules.monitoring.jobs :as monitoring-jobs]
+   [kubo-nfse.modules.monitoring.routes :as monitoring-routes]
+   [kubo-nfse.platform.db.datasource :as datasource]
+   [kubo-nfse.platform.http.handler :as handler]
+   [kubo-nfse.platform.scheduler :as scheduler]
+   [ring.adapter.jetty :as jetty])
+  (:import
+   (org.eclipse.jetty.server Server)))
+
+(defn system-config [process config]
+  (case process
+    :api    {::db   (:db config)
+             ::http (assoc (:http config) :db (ig/ref ::db))}
+    :worker {::db        (:db config)
+             ::heartbeat (assoc (:worker config) :db (ig/ref ::db))}))
+
+(defn- halt-quietly! [system]
+  (try (ig/halt! system) (catch Exception _ nil)))
+
+(defn start!
+  "Sobe o processo. Em falha, encerra o que já subiu e relança a causa original:
+  a exceção do Integrant carrega a configuração inteira nos dados."
+  [process config]
+  (try
+    (ig/init (system-config process config))
+    (catch clojure.lang.ExceptionInfo e
+      (some-> (ex-data e) :system halt-quietly!)
+      (throw (or (ex-cause e) e)))))
+
+(defn stop! [system]
+  (ig/halt! system))
+
+(defmethod ig/init-key ::db [_ config]
+  (datasource/create config))
+
+(defn- routes [deps]
+  [(monitoring-routes/routes deps)])
+
+(defmethod ig/init-key ::http [_ {:keys [db host port]}]
+  (jetty/run-jetty (handler/build (routes {:ds db}))
+                   {:host host :port port :join? false :send-server-version? false}))
+
+(defmethod ig/halt-key! ::http [_ ^Server server]
+  (.stop server))
+
+(defmethod ig/init-key ::heartbeat [_ {:keys [db] :as config}]
+  (monitoring-jobs/start-heartbeat! {:ds db} config))
+
+(defmethod ig/halt-key! ::heartbeat [_ executor]
+  (scheduler/stop! executor))

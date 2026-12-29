@@ -1,0 +1,55 @@
+(ns kubo-nfse.config
+  "Lê resources/config.edn, resolve variáveis de ambiente e valida o resultado."
+  (:require
+   [clojure.edn :as edn]
+   [clojure.java.io :as io]
+   [clojure.string :as str]
+   [kubo-nfse.platform.secret :as secret]
+   [malli.core :as m]
+   [malli.error :as me]))
+
+(def ^:private NonBlank
+  [:and :string [:fn {:error/message "não pode ser vazio"} (complement str/blank?)]])
+
+(def Config
+  [:map {:closed true}
+   [:environment [:enum "homologation" "production"]]
+   [:db [:map {:closed true}
+         [:jdbc-url [:re {:error/message "deve começar com jdbc:postgresql:"} #"^jdbc:postgresql:"]]
+         [:user NonBlank]
+         [:password [:fn {:error/message "defina DB_PASSWORD"} secret/secret?]]]]
+   [:http [:map {:closed true}
+           [:host NonBlank]
+           [:port [:int {:min 0 :max 65535}]]]]
+   [:worker [:map {:closed true}
+             [:id NonBlank]
+             [:heartbeat-interval-ms [:int {:min 100}]]]]])
+
+(defn- lookup
+  "Variável vazia conta como ausente."
+  [env name]
+  (let [v (get env name)]
+    (when-not (str/blank? v) v)))
+
+(defn- readers [env]
+  {'env        (fn [[name default]]
+                 (or (lookup env name) default))
+   'env-int    (fn [[name default]]
+                 (if-let [v (lookup env name)]
+                   (or (parse-long v)
+                       (throw (ex-info (str name " deve ser um número inteiro") {:variable name})))
+                   default))
+   'env-secret (fn [name]
+                 (some-> (lookup env name) secret/secret))})
+
+(defn parse
+  "Resolve o texto EDN contra o mapa `env`. A mensagem de erro nunca inclui valores."
+  [text env]
+  (let [config (edn/read-string {:readers (readers env)} text)]
+    (when-let [explanation (m/explain Config config)]
+      (let [errors (me/humanize explanation)]
+        (throw (ex-info (str "Configuração inválida: " (pr-str errors)) {:errors errors}))))
+    config))
+
+(defn load-config []
+  (parse (slurp (io/resource "config.edn")) (System/getenv)))

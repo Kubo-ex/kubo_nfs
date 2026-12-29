@@ -1,0 +1,32 @@
+{:paths ["src" "resources"]
+
+ ;; Lista fechada (ADR-0001). Nova dependência exige justificativa no PR.
+ :deps {org.clojure/clojure                   {:mvn/version "1.12.5"}
+        org.clojure/data.json                 {:mvn/version "2.5.2"}
+        org.clojure/tools.logging             {:mvn/version "1.3.2"}
+        ch.qos.logback/logback-classic        {:mvn/version "1.6.10"}
+        com.github.seancorfield/next.jdbc     {:mvn/version "1.4.72"}
+        com.github.seancorfield/honeysql      {:mvn/version "2.8.85"}
+        org.postgresql/postgresql             {:mvn/version "42.7.15"}
+        migratus/migratus                     {:mvn/version "1.6.9"}
+        metosin/reitit-ring                   {:mvn/version "0.11.0"}
+        metosin/malli                         {:mvn/version "0.20.4"}
+        ring/ring-jetty-adapter               {:mvn/version "1.15.6"}
+        integrant/integrant                   {:mvn/version "1.0.1"}}
+
+ :aliases
+ {:run         {:main-opts ["-m" "kubo-nfse.main"]}
+
+  :test        {:extra-paths ["test/unit" "test/integration"]
+                :extra-deps  {io.github.cognitect-labs/test-runner
+                              {:git/tag "v0.5.1" :git/sha "dfb30dd"}}}
+  :unit        {:main-opts ["-m" "cognitect.test-runner" "-d" "test/unit"]}
+  :integration {:main-opts ["-m" "cognitect.test-runner" "-d" "test/integration"]}
+
+  :lint        {:replace-paths [] :replace-deps {clj-kondo/clj-kondo {:mvn/version "2026.12.07"}}
+                :main-opts ["-m" "clj-kondo.main" "--lint" "src" "test" "build.clj"]}
+  :fmt         {:replace-paths [] :replace-deps {dev.weavejester/cljfmt {:mvn/version "0.16.6"}}
+                :main-opts ["-m" "cljfmt.main"]}
+
+  :build       {:replace-paths [] :replace-deps {io.github.clojure/tools.build {:mvn/version "0.10.14"}}
+                :ns-default build}}}
